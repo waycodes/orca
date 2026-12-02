@@ -31,6 +31,7 @@ import { mainProcessState as state } from '../main-process-state'
 import { quitTeardownStartGate } from '../quit/quit-teardown-start-gate'
 import { getDashboardPopoutWindow } from '../../window/dashboard-popout-window'
 import { getWorkspaceSpaceWindow } from '../../window/workspace-space-window'
+import { deferQuitForWorkbenchClients } from './workbench-client-quit'
 import { markUserQuitWindowClose } from '../../window/main-window/user-quit-window-close'
 import { isBlockingInstallDirAclRepairInFlight } from '../windows-install-permissions/windows-install-dir-acl-recovery'
 import {
@@ -113,6 +114,9 @@ export function openSettingsFromSystemMenu(): void {
 /** On serve, user Quit closes desktop windows while paired clients keep the server (#15537); signals/supervisor/updates still quit the process. */
 export function quitFromUserCommand(): void {
   if (state.isServeMode) {
+    if (deferQuitForWorkbenchClients(quitFromUserCommand)) {
+      return
+    }
     // Offscreen automation windows belong to the runtime and must survive desktop-window close.
     for (const window of [state.mainWindow, getDashboardPopoutWindow()]) {
       if (window && !window.isDestroyed()) {

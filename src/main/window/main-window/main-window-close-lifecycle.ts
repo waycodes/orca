@@ -8,6 +8,8 @@ import type { MainWindowFocusLifecycle } from './main-window-focus-lifecycle'
 import type { MainWindowStateLifecycle } from './main-window-state-lifecycle'
 import { syncTrafficLightPosition } from './main-window-visual-lifecycle'
 import { consumeUserQuitWindowClose } from './user-quit-window-close'
+import { isSystemSessionEnding } from '../../crash-reporting/process-exits/expected-teardown-state'
+import { retainWorkbenchHostOnClose } from '../workbench-client-window'
 import {
   getWindowCloseInFlight,
   settleRendererPreparationBeforeClose,
@@ -134,10 +136,16 @@ export function installMainWindowCloseLifecycle(args: {
     return true
   }
 
+  const hideOnOrdinaryClose = (): boolean => {
+    if (opts?.getIsQuitting?.() || isSystemSessionEnding()) {
+      return false
+    }
+    return retainWorkbenchHostOnClose(mainWindow) || hideToTrayIfEnabled()
+  }
+
   mainWindow.on('close', (e) => {
     const userQuitClose = consumeUserQuitWindowClose(mainWindow)
-    // Alt+F4/programmatic closes need the same tray guard as the custom X.
-    if (!windowCloseConfirmed && !userQuitClose && hideToTrayIfEnabled()) {
+    if (!windowCloseConfirmed && !userQuitClose && hideOnOrdinaryClose()) {
       e.preventDefault()
       return
     }
@@ -251,8 +259,7 @@ export function installMainWindowCloseLifecycle(args: {
     if (mainWindow.isDestroyed()) {
       return
     }
-    // Custom X bypasses native close; apply the tray guard here too.
-    if (hideToTrayIfEnabled()) {
+    if (hideOnOrdinaryClose()) {
       return
     }
     sendCloseRequestAfterPreparation(() => {

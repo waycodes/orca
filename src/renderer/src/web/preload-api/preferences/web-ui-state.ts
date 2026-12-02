@@ -26,6 +26,7 @@ import { getDefaultUIState } from '../../../../../shared/orca-profiles/constants
 import { pinnedBotUiState } from './paired-bot-ui-state'
 import { getStoredSettings } from './web-preferences-store'
 import { UI_STORAGE_KEY, readJson } from '../web-storage'
+import { omitNativeWindowNavigation } from '../../web-native-window-navigation'
 
 export function mergeWebUIState(
   base: PersistedUIState,
@@ -97,7 +98,7 @@ export function mergeHostWebUIState(
     hiddenWslMovedProjectKeys: local.hiddenWslMovedProjectKeys
   } satisfies Record<PairingLocalUiField, unknown> & Partial<PersistedUIState>
   return {
-    ...mergeWebUIState(local, incoming),
+    ...mergeWebUIState(local, omitNativeWindowNavigation(incoming)),
     ...pinned,
     // Old hosts omit this field; a cached arm must not make their strict ui.set reject mode changes.
     statusBarCompactChangeNoticeDismissed: incoming.statusBarCompactChangeNoticeDismissed !== false

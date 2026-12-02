@@ -3,12 +3,14 @@ import { formatKeybindingList } from '../../shared/keybindings/formatting'
 import { getEffectiveKeybindingsForAction } from '../../shared/keybindings/effective'
 import type { KeybindingActionId, KeybindingOverrides } from '../../shared/keybindings/types'
 import type { UpdateCheckOptions } from '../../shared/updater/update-status-types'
+import type { UIZoomDirection } from '../../shared/app-lifecycle/windows/ui-zoom-level'
 import { translateMain } from '../i18n/main-i18n'
 import { createAppMenuSelectionItem, resolveNativeEditTarget } from './app-menu-selection-item'
 import { createAppMenuQuitItems, type AppMenuQuitHandlers } from './app-menu-quit-item'
 import { createAppMenuReloadAndDevToolsItems } from './app-menu-reload-devtools-items'
 import { labeledAppMenuRole } from './labeled-app-menu-role'
 import { createAppWindowMenu } from './app-menu-window'
+import { applyWorkbenchMenus } from './workbench-client-menu'
 
 export type AppearanceMenuState = {
   showTasksButton: boolean
@@ -25,6 +27,7 @@ export function getNextDefaultOnAppearanceSettingValue(current: boolean | undefi
 }
 
 type RegisterAppMenuOptions = AppMenuQuitHandlers & {
+  onNewWindow: () => void
   onOpenSettings: () => void
   onOpenWorktreePalette: (window?: Electron.BaseWindow | null) => void
   onOpenSetupGuide: (window?: Electron.BaseWindow | null) => void
@@ -32,9 +35,7 @@ type RegisterAppMenuOptions = AppMenuQuitHandlers & {
   onOpenCrashReport: (window?: Electron.BaseWindow | null) => void
   onCheckForUpdates: (options: UpdateCheckOptions) => void
   onBeforeReload?: (options: { ignoreCache: boolean; webContentsId: number }) => void
-  onZoomIn: () => void
-  onZoomOut: () => void
-  onZoomReset: () => void
+  onZoom: (direction: UIZoomDirection, window?: Electron.BaseWindow) => void
   onToggleLeftSidebar: () => void
   onToggleRightSidebar: () => void
   onToggleAppearance: (key: AppearanceMenuKey) => void
@@ -45,7 +46,7 @@ type RegisterAppMenuOptions = AppMenuQuitHandlers & {
   appMenuLabel?: string
 }
 
-function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
+function buildMenu(options: RegisterAppMenuOptions, forClient: boolean): Menu {
   const {
     onOpenSettings,
     onOpenWorktreePalette,
@@ -54,9 +55,7 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
     onOpenCrashReport,
     onCheckForUpdates,
     onBeforeReload,
-    onZoomIn,
-    onZoomOut,
-    onZoomReset,
+    onZoom,
     onToggleLeftSidebar,
     onToggleRightSidebar,
     onToggleAppearance,
@@ -65,6 +64,10 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
   } = options
 
   const isMac = process.platform === 'darwin'
+  // These commands use desktop preload IPC. A web client has its own in-page navigation.
+  const hostOnly = (
+    ...items: Electron.MenuItemConstructorOptions[]
+  ): Electron.MenuItemConstructorOptions[] => (forClient ? [] : items)
   const appearance = getAppearanceState()
   const shortcutLabel = (actionId: KeybindingActionId): string => {
     const bindings = getEffectiveKeybindingsForAction(
@@ -131,7 +134,7 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
     submenu: [
       labeledAppMenuRole('about', 'menu.about', 'About Orca'),
       checkForUpdatesItem,
-      settingsItem,
+      ...hostOnly(settingsItem),
       { type: 'separator' },
       labeledAppMenuRole('services', 'menu.services', 'Services'),
       { type: 'separator' },
@@ -145,7 +148,7 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
 
   const fileMenu: Electron.MenuItemConstructorOptions = {
     label: translateMain('menu.file', 'File'),
-    submenu: [settingsItem, { type: 'separator' }, ...createAppMenuQuitItems(options)]
+    submenu: [...hostOnly(settingsItem, { type: 'separator' }), ...createAppMenuQuitItems(options)]
   }
 
   // Keep menu hints while non-macOS Ctrl+Z/Ctrl+Y reach focused terminal or DOM controls.
@@ -252,42 +255,44 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
       { type: 'separator' },
       {
         label: `${translateMain('menu.resetSize', 'Reset Size')}\t${shortcutLabel('zoom.reset')}`,
-        click: () => onZoomReset()
+        click: (_item, window) => onZoom('reset', window)
       },
       {
         label: `${translateMain('menu.zoomIn', 'Zoom In')}\t${shortcutLabel('zoom.in')}`,
-        click: () => onZoomIn()
+        click: (_item, window) => onZoom('in', window)
       },
       {
         label: `${translateMain('menu.zoomOut', 'Zoom Out')}\t${shortcutLabel('zoom.out')}`,
-        click: () => onZoomOut()
+        click: (_item, window) => onZoom('out', window)
       },
-      { type: 'separator' },
-      {
-        // Native accelerators would bypass the renderer's overlay mutual-exclusion handling.
-        label: `${translateMain('menu.openWorktreePalette', 'Open Worktree Palette')}\t${shortcutLabel('worktree.palette')}`,
-        click: (_menuItem, window) => onOpenWorktreePalette(window)
-      },
+      ...hostOnly(
+        { type: 'separator' },
+        {
+          // Native accelerators would bypass the renderer's overlay mutual-exclusion handling.
+          label: `${translateMain('menu.openWorktreePalette', 'Open Worktree Palette')}\t${shortcutLabel('worktree.palette')}`,
+          click: (_menuItem, window) => onOpenWorktreePalette(window)
+        }
+      ),
       { type: 'separator' },
       labeledAppMenuRole('togglefullscreen', 'menu.toggleFullScreen', 'Toggle Full Screen'),
-      { type: 'separator' },
-      appearanceSubmenu
+      ...hostOnly({ type: 'separator' }, appearanceSubmenu)
     ]
   }
 
-  const windowMenu = createAppWindowMenu(translateMain('menu.window', 'Window'), isMac)
+  const windowMenu = createAppWindowMenu(
+    translateMain('menu.window', 'Window'),
+    isMac,
+    options.onNewWindow
+  )
 
   const helpMenu: Electron.MenuItemConstructorOptions = {
     label: translateMain('menu.help', 'Help'),
     submenu: [
-      crashReportItem,
-      { type: 'separator' },
-      featureTourItem,
-      setupGuideItem,
+      ...hostOnly(crashReportItem, { type: 'separator' }, featureTourItem, setupGuideItem),
       ...(isMac
         ? []
         : ([
-            { type: 'separator' },
+            ...hostOnly({ type: 'separator' }),
             labeledAppMenuRole('about', 'menu.about', 'About Orca'),
             checkForUpdatesItem
           ] satisfies Electron.MenuItemConstructorOptions[]))
@@ -300,22 +305,22 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
     editMenu,
     viewMenu,
     windowMenu,
-    helpMenu
+    ...(!isMac || !forClient ? [helpMenu] : [])
   ]
 
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  return Menu.buildFromTemplate(template)
 }
 
 let lastRegisterOptions: RegisterAppMenuOptions | null = null
 
 export function registerAppMenu(options: RegisterAppMenuOptions): void {
   lastRegisterOptions = options
-  buildAndApplyMenu(options)
+  applyWorkbenchMenus(buildMenu(options, false), () => buildMenu(options, true))
 }
 
 /** Rebuild from the latest options because Electron does not reactively update checked state. */
 export function rebuildAppMenu(): void {
   if (lastRegisterOptions) {
-    buildAndApplyMenu(lastRegisterOptions)
+    registerAppMenu(lastRegisterOptions)
   }
 }

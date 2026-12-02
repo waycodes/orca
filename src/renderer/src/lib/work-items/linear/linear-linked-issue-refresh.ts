@@ -6,6 +6,7 @@ import { scopedLinearCacheKey } from '@/store/slices/linear/linear-slice-scope'
 import { consumeLinearIssueRead } from '@/store/slices/linear/linear-issue-read-lifecycle'
 import { createCoalescedPollRunner } from '@/lib/source-control/refresh/coalesced-poll-runner'
 import { resolveLinearLinkedIssueRefreshTargets } from './linear-linked-issue-refresh-targets'
+import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 
 type Update = Extract<RuntimeClientEvent, { type: 'linearLinkedIssueUpdated' }>
 
@@ -86,6 +87,10 @@ export function registerLinearLinkedIssueRefresh(unsubs: (() => void)[]) {
     }
   }
   unsubs.push(owner.dispose)
+  // Paired clients already receive these updates over the runtime event stream.
+  if (isPairedWebClientWindow()) {
+    return owner
+  }
   const stopLocal = window.api.linear?.onLinkedIssueUpdated?.((event) =>
     owner.handle({ kind: 'local' }, event)
   )

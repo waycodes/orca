@@ -1,11 +1,14 @@
 import type { DeviceEntry } from './device-entry'
+import { deviceRevocationOrder } from './device-revocation-order'
 
 // Session-only keys live in browser memory; idle rows represent abandoned tabs.
 export const EPHEMERAL_DEVICE_IDLE_MS = 12 * 60 * 60 * 1000
 export const EPHEMERAL_DEVICE_SWEEP_INTERVAL_MS = 5 * 60 * 1000
 
 export function withoutEphemeralRows(devices: readonly DeviceEntry[]): DeviceEntry[] {
-  return devices.filter((device) => device.ephemeral !== true)
+  const windows = devices.filter((device) => device.workbenchWindow)
+  const abandoned = new Set(deviceRevocationOrder(devices, windows))
+  return devices.filter((device) => !device.ephemeral && !abandoned.has(device))
 }
 
 /** Live sockets never expire; idle time starts at the last connect/disconnect. */

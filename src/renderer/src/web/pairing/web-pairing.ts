@@ -7,6 +7,7 @@ import { PAIRING_INPUT_MAX_CHARACTERS } from '../../../../shared/remote-runtime/
 import type { DeviceScope } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { classifyRuntimeHostRePair } from '../../../../shared/remote-runtime/host-status/runtime-host-pairing-identity'
 import type { StoredWebRuntimeEnvironment } from './web-runtime-environment'
+import { isNativeWebWindow } from '../web-native-window-navigation'
 
 type SavedServerIdentity = Pick<StoredWebRuntimeEnvironment, 'hostDescriptor'> & {
   endpoints: readonly Pick<
@@ -127,9 +128,10 @@ export function clearPairingInputFromAddressBar(): void {
   if (!window.location.hash && !window.location.search) {
     return
   }
-  const cleanUrl = `${window.location.origin}${window.location.pathname}`
-  // Why: pairing payloads include the runtime auth token. Clear them after
-  // import so refresh/share/browser history no longer expose the secret.
+  const cleanUrl = new URL(window.location.href)
+  cleanUrl.hash = ''
+  cleanUrl.search = isNativeWebWindow() ? '?nativeWindow=1' : ''
+  // Keep the actual file or web URL for reload, without the pairing credential.
   window.history.replaceState(null, document.title, cleanUrl)
 }
 

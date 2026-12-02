@@ -24,6 +24,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { installOsFileDropCancellationGuard } from '../lib/files/drop/os-file-drop-cancellation-guard'
 import { installBodyOverlayAttributes } from '../lib/overlay-interaction/body-overlay-attributes'
 import { installAppKeyboardRouter } from '../lib/keyboard/app-keyboard-router'
+import { isNativeWebWindow } from './web-native-window-navigation'
 
 const disposeOsFileDropGuard = installOsFileDropCancellationGuard()
 import.meta.hot?.dispose(disposeOsFileDropGuard)
@@ -31,6 +32,11 @@ const disposeBodyOverlayAttributes = installBodyOverlayAttributes()
 import.meta.hot?.dispose(disposeBodyOverlayAttributes)
 installAppKeyboardRouter()
 const App = lazy(() => import('../App'))
+const NativeWebWindowTitle = lazy(() => import('./NativeWebWindowTitle'))
+const nativeWindow = isNativeWebWindow()
+if (nativeWindow) {
+  document.title = 'Orca'
+}
 
 function WebRoot(): React.JSX.Element {
   const initialPairingInput = useMemo(() => readPairingInputFromLocation(window.location), [])
@@ -84,6 +90,7 @@ function WebRoot(): React.JSX.Element {
     <>
       <Suspense fallback={<div className="min-h-dvh bg-background" />}>
         <App />
+        {nativeWindow && <NativeWebWindowTitle />}
       </Suspense>
       <WebPairingSecurityNotice />
     </>

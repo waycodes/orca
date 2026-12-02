@@ -36,6 +36,19 @@ import {
   publishPendingVmCheckoutRepoChanges
 } from '../../../ephemeral-vm/pending-vm-checkouts'
 
+type PairingOfferArgs = {
+  address?: string | null
+  name?: string
+  rotate?: boolean
+  scope?: DeviceScope
+  // Persist local reach so reconnect cannot expose every interface (STA-2370).
+  reach?: RuntimePairingReach
+  grants?: readonly RuntimeDeviceGrant[]
+  offerTtlMs?: number
+  // Revoking the client also revokes offers minted in its terminals.
+  createdByDeviceId?: string
+}
+
 export class RuntimeRpcPairing extends RuntimeRpcNetworkExposure {
   getDeviceRegistry(): DeviceRegistry | null {
     return this.deviceRegistry
@@ -199,20 +212,27 @@ export class RuntimeRpcPairing extends RuntimeRpcNetworkExposure {
     return ws?.endpoint ?? null
   }
 
-  createPairingOffer(args: {
-    address?: string | null
-    name?: string
-    rotate?: boolean
-    scope?: DeviceScope
-    // Persist local-only policy on grants so reconnect cannot expose every interface; other callers default to network reach (STA-2370).
-    reach?: RuntimePairingReach
-    // Grant administrative permissions only at pairing, never as later device upgrades.
-    grants?: readonly RuntimeDeviceGrant[]
-    // Desktop UI only; absent keeps headless offers valid until scanned.
-    offerTtlMs?: number
-    // The paired client whose terminal asked; revoking it revokes the offer and whoever paired with it.
-    createdByDeviceId?: string
-  }):
+  createWorkbenchWindowOffer() {
+    return this.mintPairingOffer(
+      {
+        address: '127.0.0.1',
+        name: 'Orca Window',
+        reach: 'this-computer',
+        scope: 'runtime',
+        offerTtlMs: 60_000
+      },
+      true
+    )
+  }
+
+  createPairingOffer(args: PairingOfferArgs) {
+    return this.mintPairingOffer(args, false)
+  }
+
+  private mintPairingOffer(
+    args: PairingOfferArgs,
+    workbenchWindow: boolean
+  ):
     | PairingOfferUnavailable
     | {
         available: true
@@ -252,9 +272,16 @@ export class RuntimeRpcPairing extends RuntimeRpcNetworkExposure {
       const reach = args.reach ?? 'network'
       const grants = args.grants ?? []
       const options = { offerTtlMs: args.offerTtlMs, createdByDeviceId: args.createdByDeviceId }
-      device = args.rotate
-        ? this.deviceRegistry.rotatePendingDevice(deviceName, scope, reach, grants, options)
-        : this.deviceRegistry.getOrCreatePendingDevice(deviceName, scope, reach, grants, options)
+      if (workbenchWindow) {
+        device = this.deviceRegistry.addDevice(deviceName, scope, reach, grants, {
+          ...options,
+          workbenchWindow: true
+        })
+      } else {
+        device = args.rotate
+          ? this.deviceRegistry.rotatePendingDevice(deviceName, scope, reach, grants, options)
+          : this.deviceRegistry.getOrCreatePendingDevice(deviceName, scope, reach, grants, options)
+      }
     } catch (error) {
       console.error('[runtime] Failed to persist pairing credential:', error)
       return pairingUnavailable('device_registry_unavailable', DEVICE_REGISTRY_UNAVAILABLE_GUIDANCE)

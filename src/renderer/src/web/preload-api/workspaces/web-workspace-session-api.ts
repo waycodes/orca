@@ -13,6 +13,7 @@ import { sanitizeWebRuntimeWorkspaceSession } from './web-workspace-session'
 import { readLocalWebUIState } from '../preferences/web-ui-state'
 import { requireActiveEnvironmentOrNull } from '../../runtime/client/web-runtime-session'
 import { SESSION_STORAGE_KEY, readJson, writeJson } from '../web-storage'
+import { isNativeWebWindow } from '../../web-native-window-navigation'
 
 export function sessionStorageKeyForHost(hostId?: string | null): string {
   const resolved = normalizeExecutionHostId(hostId) ?? LOCAL_EXECUTION_HOST_ID
@@ -48,7 +49,7 @@ export function getStoredWorkspaceSession(hostId?: string | null): WorkspaceSess
   const localSession = sanitizeWebRuntimeWorkspaceSession(
     readJson(SESSION_STORAGE_KEY, getDefaultWorkspaceSession())
   )
-  if (!requireActiveEnvironmentOrNull()) {
+  if (isNativeWebWindow() || !requireActiveEnvironmentOrNull()) {
     return localSession
   }
   const ui = readLocalWebUIState()
@@ -67,6 +68,8 @@ export function createWebWorkspaceSessionApi(): Partial<PreloadApi> {
       // Mirrors desktop bridge: non-local hosts persist under a host-suffixed key so their sessions stay isolated from local.
       get: (hostId) => Promise.resolve(getStoredWorkspaceSession(hostId)),
       listHostIds: () => Promise.resolve(listStoredWorkspaceSessionHostIds()),
+      // Otherwise the web fallback proxy invents this method and silently bypasses patch().
+      patchEntries: undefined,
       set: async (session, hostId) => {
         writeJson(sessionStorageKeyForHost(hostId), sanitizeWebRuntimeWorkspaceSession(session))
       },

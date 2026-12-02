@@ -10,10 +10,12 @@ vi.mock('../../runtime/client/web-runtime-calls', async (importOriginal) => ({
 }))
 
 import { createWebUiApi } from './web-ui-api'
+import type { PersistedUIState } from '../../../../../shared/orca-profiles/persisted-ui-state-types'
 
 afterEach(() => {
   callRuntimeResult.mockReset()
   window.localStorage.clear()
+  window.history.replaceState(null, '', '/')
 })
 
 it("keeps a paired browser's UI zoom in the browser", async () => {
@@ -26,4 +28,39 @@ it("keeps a paired browser's UI zoom in the browser", async () => {
 
   await ui.get()
   expect(ui.getZoomLevel()).toBe(2)
+})
+
+it('restores native window navigation without changing the paired host’s selection', async () => {
+  window.history.replaceState(null, '', '/web-index.html?nativeWindow=1')
+  const host: Partial<PersistedUIState> = {
+    activeView: 'terminal',
+    rightSidebarTab: 'explorer',
+    filterRepoIds: ['host-project']
+  }
+  callRuntimeResult.mockImplementation((method, updates) => {
+    if (method === 'ui.set') {
+      Object.assign(host, updates)
+    }
+    return Promise.resolve({ ui: host })
+  })
+
+  const ui = createWebUiApi()
+  await ui.set({ activeView: 'tasks' })
+  await ui.setWithAck!({
+    rightSidebarTab: 'checks',
+    filterRepoIds: ['window-project'],
+    editorFontZoomLevel: 1
+  })
+
+  expect(host).toEqual({
+    activeView: 'terminal',
+    rightSidebarTab: 'explorer',
+    filterRepoIds: ['host-project'],
+    editorFontZoomLevel: 1
+  })
+  expect(await createWebUiApi().get()).toMatchObject({
+    activeView: 'tasks',
+    rightSidebarTab: 'checks',
+    filterRepoIds: ['window-project']
+  })
 })

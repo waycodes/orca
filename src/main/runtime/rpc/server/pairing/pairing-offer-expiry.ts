@@ -21,7 +21,8 @@ export function pendingPairingOffers(
   seen: ReadonlySet<string>
 ): TokenDeviceEntry[] {
   return devices.filter(
-    (d): d is TokenDeviceEntry => isPendingTokenRow(d) && d.scope === scope && !seen.has(d.deviceId)
+    (d): d is TokenDeviceEntry =>
+      !d.workbenchWindow && isPendingTokenRow(d) && d.scope === scope && !seen.has(d.deviceId)
   )
 }
 

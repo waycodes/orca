@@ -15,7 +15,7 @@ export function mintTokenDevice(
   scope: DeviceScope,
   pairingReach: RuntimePairingReach,
   grants: readonly RuntimeDeviceGrant[],
-  { offerTtlMs, createdByDeviceId }: PendingOfferOptions = {}
+  { offerTtlMs, createdByDeviceId, workbenchWindow }: PendingOfferOptions = {}
 ): TokenDeviceEntry {
   const validatedGrants = validGrants(grants, scope)
   const pairedAt = Date.now()
@@ -28,6 +28,7 @@ export function mintTokenDevice(
     // Every new offer can be exchanged for a client-held credential; legacy clients ignore this.
     ticket: true,
     pairingReach,
+    ...(workbenchWindow ? { workbenchWindow } : {}),
     ...(validatedGrants ? { grants: validatedGrants } : {}),
     ...(offerTtlMs !== undefined ? { offerExpiresAt: pairedAt + offerTtlMs } : {}),
     ...(createdByDeviceId ? { createdByDeviceId } : {})

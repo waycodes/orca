@@ -1,5 +1,6 @@
 import { BrowserWindow, Menu, webContents } from 'electron'
 import { isNativeBrowserPopupWindow } from '../browser/guest-lifecycle/popups/presentation/native-browser-popup-windows'
+import { isWorkbenchClientWindow } from '../window/workbench-client-window'
 
 export type AppMenuSelectionAction = 'copy' | 'select-all'
 
@@ -8,7 +9,9 @@ export function resolveNativeEditTarget(
   focusedWindow: Electron.BrowserWindow
 ): Electron.WebContents | null {
   const focusedContents = webContents.getFocusedWebContents() ?? focusedWindow.webContents
-  return isNativeBrowserPopupWindow(focusedWindow) || focusedContents !== focusedWindow.webContents
+  return isWorkbenchClientWindow(focusedWindow) ||
+    isNativeBrowserPopupWindow(focusedWindow) ||
+    focusedContents !== focusedWindow.webContents
     ? focusedContents
     : null
 }

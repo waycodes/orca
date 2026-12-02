@@ -7,6 +7,10 @@ import {
 } from '../../menu/register-app-menu'
 import { zoomDashboardPopoutIfFocused } from '../../window/dashboard-popout-window'
 import { zoomWorkspaceSpaceWindowIfFocused } from '../../window/workspace-space-window'
+import { zoomCompanionWindow } from '../../window/companion-window-zoom'
+import { isWorkbenchClientWindow } from '../../window/workbench-client-window'
+import { openWorkbenchWindowFromMenu } from './open-workbench-window'
+import { installWorkbenchClientQuitGuard } from './workbench-client-quit'
 import { recordCrashBreadcrumb } from '../../crash-reporting/breadcrumbs/crash-breadcrumb-store'
 import { mainProcessState as state } from '../main-process-state'
 import {
@@ -28,9 +32,11 @@ export async function initializeMainProcessI18nAndMenu(): Promise<void> {
   }
   await setMainUiLanguage(store.getSettings().uiLanguage)
   logStartupMilestone('i18n-ready')
+  installWorkbenchClientQuitGuard()
   registerAppMenu({
     appMenuLabel: state.devInstanceIdentity?.name ?? app.name,
     ...getAppMenuQuitHandlers(),
+    onNewWindow: () => void openWorkbenchWindowFromMenu(),
     onCheckForUpdates: (options) => {
       runUserInitiatedUpdateCheck(options)
     },
@@ -57,20 +63,16 @@ export async function initializeMainProcessI18nAndMenu(): Promise<void> {
       // Route to the invoking renderer so hidden tests/multiple windows do not depend on global focus.
       sendOpenFeatureTour(targetWindow instanceof BrowserWindow ? targetWindow : null)
     },
-    // Zoom the focused popout rather than changing the main window behind it.
-    onZoomIn: () => {
-      if (!zoomDashboardPopoutIfFocused('in') && !zoomWorkspaceSpaceWindowIfFocused('in')) {
-        state.mainWindow?.webContents.send('terminal:zoom', 'in')
-      }
-    },
-    onZoomOut: () => {
-      if (!zoomDashboardPopoutIfFocused('out') && !zoomWorkspaceSpaceWindowIfFocused('out')) {
-        state.mainWindow?.webContents.send('terminal:zoom', 'out')
-      }
-    },
-    onZoomReset: () => {
-      if (!zoomDashboardPopoutIfFocused('reset') && !zoomWorkspaceSpaceWindowIfFocused('reset')) {
-        state.mainWindow?.webContents.send('terminal:zoom', 'reset')
+    onZoom: (direction, targetWindow) => {
+      const window =
+        targetWindow instanceof BrowserWindow ? targetWindow : BrowserWindow.getFocusedWindow()
+      if (window && isWorkbenchClientWindow(window)) {
+        zoomCompanionWindow(window, direction)
+      } else if (
+        !zoomDashboardPopoutIfFocused(direction) &&
+        !zoomWorkspaceSpaceWindowIfFocused(direction)
+      ) {
+        state.mainWindow?.webContents.send('terminal:zoom', direction)
       }
     },
     onToggleLeftSidebar: () => state.mainWindow?.webContents.send('ui:toggleLeftSidebar'),

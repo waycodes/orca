@@ -51,6 +51,8 @@ export type DeviceEntry = {
   forkedFrom?: string
   // Session-only browser key (memory only); the row is dropped on host restart and after idling.
   ephemeral?: true
+  // Owned by one local workbench window; its bootstrap token and key forks die with that window.
+  workbenchWindow?: true
   // A never-seen offer stops authenticating here; absent (older rows, headless offers) never expires.
   offerExpiresAt?: number
   // Last sign-in used the older E2EE framing (set then; a v2 sign-in clears it). Local-only notice data.
@@ -74,6 +76,7 @@ export type PendingOfferOptions = {
   // Desktop UI only; absent keeps headless offers valid until scanned.
   offerTtlMs?: number
   createdByDeviceId?: string
+  workbenchWindow?: true
 }
 
 export type TokenDeviceEntry = DeviceEntry & { token: string }

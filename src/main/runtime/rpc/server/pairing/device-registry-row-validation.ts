@@ -114,6 +114,7 @@ export function normalizeLoadedDeviceRow(device: unknown): DeviceEntry | null {
     exchangeToken: isExchangeDeviceToken(device.exchangeToken) ? device.exchangeToken : undefined,
     ticketFirstSeenAt: isTimestamp(device.ticketFirstSeenAt) ? device.ticketFirstSeenAt : undefined,
     servesSessionBrowsers: device.servesSessionBrowsers === true ? true : undefined,
+    workbenchWindow: device.workbenchWindow === true ? true : undefined,
     createdByDeviceId:
       typeof device.createdByDeviceId === 'string' ? device.createdByDeviceId : undefined,
     originClientInstanceId:

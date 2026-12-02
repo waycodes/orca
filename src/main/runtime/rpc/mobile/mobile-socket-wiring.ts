@@ -1,13 +1,14 @@
 import type { RuntimeClientCapabilities } from '../callers/runtime-client-capabilities'
 import { randomBytes } from 'node:crypto'
 import type { WebSocket } from 'ws'
-import type { DeviceEntry } from '../server/pairing/device-entry'
 import type { DeviceRegistry } from '../server/pairing/device-registry'
 import { EPHEMERAL_DEVICE_SWEEP_INTERVAL_MS } from '../server/pairing/ephemeral-device-rows'
-import { devicePrincipalOf } from '../server/pairing/device-principal'
 import type { E2EEKeypair } from '../server/pairing/e2ee-keypair'
 import { E2EEChannel } from './e2ee/e2ee-channel'
-import type { E2EEAuthenticatedDevice } from '../server/mobile-e2ee-authenticated-device'
+import {
+  toAuthenticatedDevice,
+  type E2EEAuthenticatedDevice
+} from '../server/mobile-e2ee-authenticated-device'
 import { createMobileE2EEOutboundMemoryBudget } from './e2ee/mobile-e2ee-outbound-memory-budget'
 import type { RuntimeCapability } from '../../../../shared/remote-runtime/protocol/protocol-version'
 import { countIdleBlockingConnections } from './mobile-socket-idle-passive'
@@ -66,13 +67,6 @@ type MobileSocketWiringOptions = {
   onReady?: (socket: AuthenticatedMobileSocket) => void
   // Why: stale keys and missing registry entries both fail before RPC can explain the re-pair action.
   onUnpairedDeviceAuthFailure?: (metadata: MobileSocketTransportMetadata) => void
-}
-
-function toAuthenticatedDevice(device: DeviceEntry): E2EEAuthenticatedDevice {
-  return {
-    ...devicePrincipalOf(device),
-    ...(device.token !== undefined ? { deviceToken: device.token } : {})
-  }
 }
 
 export class MobileSocketWiring {
@@ -212,6 +206,7 @@ export class MobileSocketWiring {
     }
     let channel = this.channels.get(ws)
     if (!channel) {
+      const isLoopback = metadata.transport === 'direct' && metadata.sourceClass === 'loopback'
       const connectionId = randomBytes(8).toString('hex')
       this.connectionIds.set(ws, connectionId)
       channel = new E2EEChannel(ws, {
@@ -224,7 +219,7 @@ export class MobileSocketWiring {
         outboundMemoryBudget: this.outboundMemoryBudget,
         resolveAuthenticatedDevice: (token) => {
           const device = this.deviceRegistry.validateToken(token)
-          if (!device) {
+          if (!device || (device.workbenchWindow && !isLoopback)) {
             return null
           }
           // Outer relay authorization cannot choose Orca identity; E2EE resolves the device before readiness.
@@ -237,6 +232,9 @@ export class MobileSocketWiring {
           const lookup = this.deviceRegistry.lookupDeviceKey(deviceId)
           if (lookup.kind !== 'found') {
             return lookup
+          }
+          if (lookup.device.workbenchWindow && !isLoopback) {
+            return { kind: 'refused' }
           }
           // Enforce token auth's Relay binding; forks inherit it. Never answer unknown for an existing device or the client deletes its key.
           if (

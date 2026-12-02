@@ -95,6 +95,30 @@ function freshRegistry(): DeviceRegistry {
 }
 
 describe('device-key authentication (host)', () => {
+  it('admits workbench window credentials only from loopback, including after a key upgrade', () => {
+    const registry = freshRegistry()
+    const offer = registry.addDevice('Window', 'runtime', 'this-computer', [], {
+      workbenchWindow: true
+    })
+    const local = harness(registry, { transport: 'direct', sourceClass: 'loopback' })
+    const lan = harness(registry, { transport: 'direct', sourceClass: 'private' })
+    const token = () => ({ deviceToken: offer.token })
+    expect(lan.connect(token).socket).toBeUndefined()
+    const signedIn = local.connect(token)
+    expect(signedIn.reply).toMatchObject({ type: 'e2ee_authenticated' })
+    const key = nacl.sign.keyPair()
+    const fork = registerSocketDeviceKey(registry, signedIn.socket!, {
+      devicePublicKeyB64: Buffer.from(key.publicKey).toString('base64'),
+      deviceProofB64: sign(key, 'register', signedIn.transcriptHashB64)
+    })
+    const proof = (hash: string) => ({
+      deviceId: fork.deviceId,
+      deviceProofB64: sign(key, 'auth', hash)
+    })
+    expect(lan.connect(proof).socket).toBeUndefined()
+    expect(local.connect(proof).reply).toMatchObject({ type: 'e2ee_authenticated' })
+  })
+
   it('forks a pre-ticket token row per installation, then authenticates the key and keeps the token working', () => {
     // Rows paired before single-use tickets may be shared by several installations.
     const dir = mkdtempSync(join(tmpdir(), 'orca-device-key-'))

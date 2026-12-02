@@ -68,6 +68,7 @@ export function planDeviceKeyFork(
     credentialKind: 'device-key',
     devicePublicKeyB64,
     forkedFrom: legacy.deviceId,
+    ...(legacy.workbenchWindow ? { workbenchWindow: legacy.workbenchWindow } : {}),
     ...(options.ephemeral ? { ephemeral: true as const } : {}),
     // Preserve orchestration ownership through migration.
     callerFingerprint: devicePrincipalOf(legacy).callerFingerprint,
