@@ -46,6 +46,9 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
       return environment ? [redactStoredWebRuntimeEnvironment(environment)] : []
     },
     addFromPairingCode: async ({ name, pairingCode }) => {
+      if (window.orcaWorkbenchHost) {
+        throw new Error('This workbench window is paired through the desktop.')
+      }
       const offer = parseWebPairingInput(pairingCode)
       if (!offer) {
         throw new Error('Invalid Orca pairing code.')
@@ -62,6 +65,16 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
       return { environment: redactStoredWebRuntimeEnvironment(webRuntimeState.activeEnvironment) }
     },
     verifyAndAddFromPairingCode: async ({ name, pairingCode, allowLoopback }) => {
+      if (window.orcaWorkbenchHost) {
+        return {
+          ok: false,
+          kind: 'environment-save-failed',
+          message: translate(
+            'menu.workbenchDesktopPairing',
+            'This workbench window is paired through the desktop.'
+          )
+        }
+      }
       const parsed = parseHostAccessLink(pairingCode)
       if (!parsed.ok) {
         return {

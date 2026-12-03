@@ -130,7 +130,16 @@ export function clearPairingInputFromAddressBar(): void {
   }
   const cleanUrl = new URL(window.location.href)
   cleanUrl.hash = ''
-  cleanUrl.search = isNativeWebWindow() ? '?nativeWindow=1' : ''
+  if (isNativeWebWindow()) {
+    // Keep the native workspace launch arguments; file: documents can replace their fragment only.
+    for (const key of ['pairing', 'pair', 'code', 'token']) {
+      if (cleanUrl.searchParams.has(key)) {
+        cleanUrl.searchParams.delete(key)
+      }
+    }
+  } else {
+    cleanUrl.search = ''
+  }
   // Keep the actual file or web URL for reload, without the pairing credential.
   window.history.replaceState(null, document.title, cleanUrl)
 }

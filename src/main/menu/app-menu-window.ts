@@ -4,7 +4,7 @@ import { labeledAppMenuRole } from './labeled-app-menu-role'
 export function createAppWindowMenu(
   label: string,
   isMac: boolean,
-  onNewWindow: () => void
+  onNewWindow: (window?: Electron.BaseWindow) => void
 ): Electron.MenuItemConstructorOptions {
   return {
     label,
@@ -12,7 +12,7 @@ export function createAppWindowMenu(
       {
         id: 'new-window',
         label: translateMain('menu.newWindow', 'New Window'),
-        click: onNewWindow
+        click: (_item, window) => onNewWindow(window)
       },
       { type: 'separator' },
       {

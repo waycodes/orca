@@ -1,5 +1,13 @@
-import { dialog } from 'electron'
+import { app, dialog, type BrowserWindow } from 'electron'
+import { pathToFileURL } from 'node:url'
+import { WEB_CLIENT_INDEX_FILENAME } from '../../../shared/web-client/bundled-web-client-root'
+import {
+  workbenchWindowSelectionSchema,
+  type WorkbenchWindowSelection
+} from '../../../shared/app-lifecycle/windows/workbench-window-selection'
+import { electronDocumentEndpoint } from '../../backend-desktop/electron-document-endpoint'
 import { translateMain } from '../../i18n/main-i18n'
+import { getTrustedUIRendererWebContents } from '../../ipc/ui'
 import { installWorkbenchClientMenu } from '../../menu/workbench-client-menu'
 import { isQuittingForUpdate } from '../../updater/updater-service-slot'
 import {
@@ -7,11 +15,16 @@ import {
   isOrcadSidecarLaunch
 } from '../../window/activation/foreground-activation-policy'
 import { getWindowCloseInFlight } from '../../window/renderer-relays/native-unload-coordinator'
-import { createWorkbenchClientWindow } from '../../window/workbench-client-window'
+import { requestRendererReply } from '../../window/renderer-relays/renderer-reply-request'
+import { desktopRendererHtmlPath } from '../../window/desktop-bundle-paths'
+import { isRendererDocumentNavigation } from '../../window/security/renderer-document-navigation'
+import {
+  createWorkbenchClientWindow,
+  getWorkbenchClientTarget
+} from '../../window/workbench-client-window'
 import { mainProcessState as state } from '../main-process-state'
 import { quitTeardownStartGate } from '../quit/quit-teardown-start-gate'
 import { isBlockingInstallDirAclRepairInFlight } from '../windows-install-permissions/windows-install-dir-acl-recovery'
-import { openMainWindow } from './main-window-controller'
 import { isWorkbenchClientQuitPending } from './workbench-client-quit'
 
 function quitPending(): boolean {
@@ -23,7 +36,57 @@ function quitPending(): boolean {
   )
 }
 
-export async function openWorkbenchWindowFromMenu(): Promise<void> {
+async function getInvokingSelection(
+  source: BrowserWindow,
+  owner: BrowserWindow
+): Promise<WorkbenchWindowSelection> {
+  const sender = source.webContents
+  const client = getWorkbenchClientTarget(source)
+  if (!client && (source !== owner || getTrustedUIRendererWebContents() !== sender)) {
+    throw new Error('Workbench host unavailable')
+  }
+  const frame = sender.mainFrame
+  const page = client ? WEB_CLIENT_INDEX_FILENAME : 'index.html'
+  const devUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
+  const expected = devUrl ? new URL(page, devUrl) : pathToFileURL(desktopRendererHtmlPath(page))
+  const primaryDevPath = !client && devUrl ? new URL(devUrl).pathname : undefined
+  const isExpectedDocument = (url: string): boolean => {
+    if (!isRendererDocumentNavigation(expected.href, url)) {
+      return false
+    }
+    const path = new URL(url).pathname
+    return path === expected.pathname || path === primaryDevPath
+  }
+  if (!isExpectedDocument(frame.url)) {
+    throw new Error('Workbench selection unavailable')
+  }
+  const document = electronDocumentEndpoint({ sender, senderFrame: frame })
+  const { selection } = await requestRendererReply<{ requestId: string; selection: unknown }>(
+    source,
+    {
+      requestChannel: 'ui:requestWorkbenchWindowSelection',
+      replyChannel: 'ui:workbenchWindowSelectionReply',
+      payload: {},
+      timeoutMs: 3_000,
+      timeoutError: 'Desktop selection timed out',
+      acceptReply: (event) =>
+        event.senderFrame === sender.mainFrame &&
+        document.isCurrent() &&
+        isExpectedDocument(event.senderFrame.url)
+    }
+  )
+  if (client) {
+    const workspace = workbenchWindowSelectionSchema
+      .pick({ initialWorkspace: true })
+      .parse(selection ?? {})
+    return { ...workspace, environmentId: client.environmentId }
+  }
+  return workbenchWindowSelectionSchema.parse(selection)
+}
+
+export async function openWorkbenchWindowFromMenu(
+  sourceWindow?: BrowserWindow | null
+): Promise<void> {
   if (quitPending() || isOrcadSidecarLaunch()) {
     return
   }
@@ -37,21 +100,36 @@ export async function openWorkbenchWindowFromMenu(): Promise<void> {
     const owner = state.mainWindow
     if (!owner || owner.isDestroyed()) {
       // macOS keeps the application menu after the last window closes.
-      await openMainWindow()
+      if (!sourceWindow) {
+        state.desktopActivationGate.requestActivation()
+      }
       return
     }
-    if (getWindowCloseInFlight(owner.webContents)) {
+    const source = sourceWindow ?? owner
+    const canOpen = (): boolean =>
+      !owner.isDestroyed() &&
+      state.mainWindow === owner &&
+      !source.isDestroyed() &&
+      !getWindowCloseInFlight(owner.webContents) &&
+      !quitPending()
+    if (!canOpen()) {
       return
     }
     const rpc = state.core.runtimeRpc
     if (!rpc) {
       throw new Error('Desktop runtime unavailable')
     }
+    const { environmentId, initialWorkspace } = await getInvokingSelection(source, owner)
+    if (!canOpen()) {
+      return
+    }
     const client = await createWorkbenchClientWindow(
       rpc,
-      state.nativeSettings?.getUI().uiZoomLevel ?? 0
+      state.nativeSettings?.getUI().uiZoomLevel ?? 0,
+      environmentId,
+      initialWorkspace
     )
-    if (owner.isDestroyed() || state.mainWindow !== owner) {
+    if (!canOpen()) {
       if (!client.isDestroyed()) {
         client.close()
       }

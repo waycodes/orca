@@ -48,6 +48,7 @@ export function requestRendererReply<TReply extends { requestId: string }>(
     payload: object
     timeoutMs: number
     timeoutError: string
+    acceptReply?: (event: Electron.IpcMainEvent) => boolean
     signal?: AbortSignal
     abortError?: string
   }
@@ -84,7 +85,7 @@ export function requestRendererReply<TReply extends { requestId: string }>(
     const timeout = setTimeout(() => finish(new Error(options.timeoutError)), options.timeoutMs)
     const onReply: ReplyHandler = (event, reply) => {
       // Visible request IDs confer no authority; only the targeted window can answer.
-      if (event.sender !== webContents) {
+      if (event.sender !== webContents || options.acceptReply?.(event) === false) {
         return
       }
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the reply arrived on this request's own channel with its id, from its own window; callers type the reply they asked for.

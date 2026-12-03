@@ -175,7 +175,8 @@ export async function sendRemoteRuntimeRequestOnSocket<TResult>(
       async function sendPreparedRpc(status?: unknown): Promise<void> {
         try {
           if (requestSelection) {
-            const selectedParams = requestSelection.paramsForStatus(status)
+            const hash = handshake.transcriptHashB64()
+            const selectedParams = requestSelection.paramsForStatus(status, hash)
             releaseRemoteRuntimePreparedRequest(pendingRequest)
             pendingRequest.preparedRequest = prepare(selectedParams)
           }

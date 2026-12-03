@@ -10,6 +10,7 @@ import {
   type WebRuntimeCredentialSource
 } from '../security/web-runtime-credential-source'
 import type { StoredWebRuntimeEnvironment } from '../../pairing/web-runtime-environment'
+import { workbenchHostCredentialFor } from '../../pairing/web-workbench-host'
 
 let keyStore: WebDeviceKeyStore | null = null
 const sources = new Map<string, WebRuntimeCredentialSource>()
@@ -22,6 +23,9 @@ export function webRuntimeCredentialFor(
     forgetPairing: () => void
   }
 ): WebRuntimeCredentialSource {
+  if (environment.workbenchHostKey || window.orcaWorkbenchHost) {
+    return workbenchHostCredentialFor(environment, callbacks.forgetPairing)
+  }
   const endpoint =
     environment.endpoints.find((entry) => entry.id === environment.preferredEndpointId) ??
     environment.endpoints[0]

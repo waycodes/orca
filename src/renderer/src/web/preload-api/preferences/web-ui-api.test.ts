@@ -35,6 +35,8 @@ it('restores native window navigation without changing the paired host’s selec
   const host: Partial<PersistedUIState> = {
     activeView: 'terminal',
     rightSidebarTab: 'explorer',
+    rightSidebarWidth: 280,
+    explorerDisplayRootByWorktree: { same: '/src' },
     filterRepoIds: ['host-project']
   }
   callRuntimeResult.mockImplementation((method, updates) => {
@@ -48,6 +50,8 @@ it('restores native window navigation without changing the paired host’s selec
   await ui.set({ activeView: 'tasks' })
   await ui.setWithAck!({
     rightSidebarTab: 'checks',
+    rightSidebarWidth: 400,
+    explorerDisplayRootByWorktree: { same: '/docs' },
     filterRepoIds: ['window-project'],
     editorFontZoomLevel: 1
   })
@@ -55,12 +59,16 @@ it('restores native window navigation without changing the paired host’s selec
   expect(host).toEqual({
     activeView: 'terminal',
     rightSidebarTab: 'explorer',
+    rightSidebarWidth: 280,
+    explorerDisplayRootByWorktree: { same: '/src' },
     filterRepoIds: ['host-project'],
     editorFontZoomLevel: 1
   })
   expect(await createWebUiApi().get()).toMatchObject({
     activeView: 'tasks',
     rightSidebarTab: 'checks',
+    rightSidebarWidth: 400,
+    explorerDisplayRootByWorktree: { same: '/docs' },
     filterRepoIds: ['window-project']
   })
 })

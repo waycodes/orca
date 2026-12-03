@@ -1,4 +1,5 @@
 import { useTranslate } from '@/i18n/use-translate'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store/index'
 import {
   Dialog,
@@ -52,10 +53,15 @@ export function RuntimeAddServerDialog({
             {t('auto.components.settings.serverList.addTitle', 'Add server')}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              'auto.components.settings.serverList.addDescriptionShort',
-              'Paste the access link from Share this computer on the other machine.'
-            )}
+            {isWebClientLocation()
+              ? t(
+                  'auto.components.settings.serverList.addDescriptionShort',
+                  'Paste the access link from Share this computer on the other machine.'
+                )
+              : t(
+                  'auto.components.settings.serverList.pasteLinkFromOtherOrca',
+                  'In the other Orca, open Share this computer and copy its access link. Paste it here.'
+                )}
           </DialogDescription>
         </DialogHeader>
         <RuntimeHostAccessForm

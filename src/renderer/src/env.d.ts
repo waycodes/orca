@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 import type { PaneManager } from '@/lib/pane-manager/pane-manager'
+import type { WorkbenchHostBridge } from '../../shared/app-lifecycle/windows/workbench-host-bridge'
+import type { ReadWorkbenchWindowSelection } from '../../shared/app-lifecycle/windows/workbench-window-selection'
 import type { OnboardingFeatureSetupDeps } from '@/components/onboarding/onboarding-feature-setup'
 import type { editor, languages } from 'monaco-editor'
 import type { MonacoE2EProbe } from './components/editor/monaco/monaco-e2e-probe'
@@ -149,6 +151,8 @@ declare global {
     | undefined
   // oxlint-disable-next-line typescript-eslint/consistent-type-definitions -- declaration merging requires interface
   interface Window {
+    orcaWorkbenchHost?: WorkbenchHostBridge
+    orcaWorkbenchSelection?: (read: ReadWorkbenchWindowSelection) => () => void
     __paneManagers?: Map<string, PaneManager>
     __onboardingFeatureSetupDeps?: OnboardingFeatureSetupDeps
     __terminalParkingDebug?: {

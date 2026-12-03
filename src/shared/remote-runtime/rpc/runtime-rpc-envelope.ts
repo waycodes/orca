@@ -130,7 +130,7 @@ export type RuntimeRpcDispatchObservation = {
 
 /** Select request params from the status of the socket that will send them. */
 export type RuntimeRequestSelection = {
-  paramsForStatus: (status: unknown) => unknown
+  paramsForStatus: (status: unknown, transcriptHashB64?: string | null) => unknown
   onDispatch?: () => void
 }
 

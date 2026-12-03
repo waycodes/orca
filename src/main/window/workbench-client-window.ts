@@ -1,5 +1,9 @@
 import { app, BrowserWindow, dialog, nativeTheme, type BaseWindow } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { WEB_CLIENT_INDEX_FILENAME } from '../../shared/web-client/bundled-web-client-root'
+import { WORKBENCH_PAIRED_HOST_ARGUMENT } from '../../shared/app-lifecycle/windows/workbench-host-bridge'
 import { translateMain } from '../i18n/main-i18n'
 import type { OrcaRuntimeRpcServer } from '../runtime/rpc/server/runtime-rpc'
 import {
@@ -9,12 +13,17 @@ import {
 import { desktopRendererHtmlPath } from './desktop-bundle-paths'
 import { MIN_WIDTH, MIN_HEIGHT } from './main-window/main-window-visual-lifecycle'
 import { installPrivilegedWindowNavigationPolicy } from './security/privileged-window-navigation'
+import { resolveMainBundleDir } from '../worker-threads/worker-thread-entry-path'
 
-const clients = new Set<BrowserWindow>()
+const clients = new Map<BrowserWindow, { environmentId: string | null }>()
 let retainedHost: BrowserWindow | null = null
 
 export function getWorkbenchClientWindows(): BrowserWindow[] {
-  return [...clients]
+  return [...clients.keys()]
+}
+
+export function getWorkbenchClientTarget(window: BrowserWindow) {
+  return clients.get(window)
 }
 
 export function isWorkbenchClientWindow(window: BaseWindow): boolean {
@@ -54,24 +63,37 @@ function releaseHostAfterLastClient(): void {
   }
 }
 
-export async function createWorkbenchClientWindow(
-  rpc: OrcaRuntimeRpcServer,
-  zoomLevel: number
-): Promise<BrowserWindow> {
+function localWindowAccess(rpc: OrcaRuntimeRpcServer) {
   const offer = rpc.createWorkbenchWindowOffer()
   if (!offer.available) {
     throw new Error(offer.guidance)
   }
 
-  let window: BrowserWindow | undefined
-  const releaseAccess = (): void => {
-    try {
-      rpc.revokeRuntimeAccess(offer.deviceId)
-    } catch {
-      // Startup drops window-owned credentials if the registry was unwritable during close.
-      console.warn('[window] Could not retire the closed workbench window’s runtime access.')
+  return {
+    pairingUrl: offer.pairingUrl,
+    dispose: (): void => {
+      try {
+        rpc.revokeRuntimeAccess(offer.deviceId)
+      } catch {
+        // Startup drops window-owned credentials if the registry was unwritable during close.
+        console.warn('[window] Could not retire the closed workbench window’s runtime access.')
+      }
     }
   }
+}
+
+export async function createWorkbenchClientWindow(
+  rpc: OrcaRuntimeRpcServer,
+  zoomLevel: number,
+  environmentId: string | null = null,
+  initialWorkspace?: { worktreeId: string; repoId: string }
+): Promise<BrowserWindow> {
+  const access = environmentId
+    ? await (
+        await import('./workbench-paired-window-access')
+      ).createPairedWindowAccess(environmentId)
+    : localWindowAccess(rpc)
+  let window: BrowserWindow | undefined
   try {
     window = new BrowserWindow({
       width: 1280,
@@ -86,14 +108,16 @@ export async function createWorkbenchClientWindow(
         contextIsolation: true,
         nodeIntegration: false,
         webviewTag: false,
-        partition: `orca-workbench-${offer.deviceId}`
+        partition: `orca-workbench-${randomUUID()}`,
+        preload: join(resolveMainBundleDir(__dirname), 'workbench-host-preload.js'),
+        additionalArguments: 'install' in access ? [WORKBENCH_PAIRED_HOST_ARGUMENT] : []
       }
     })
     const client = window
-    clients.add(client)
+    clients.set(client, { environmentId })
     client.once('closed', () => {
       clients.delete(client)
-      releaseAccess()
+      access.dispose()
       releaseHostAfterLastClient()
     })
     const contents = client.webContents
@@ -127,22 +151,25 @@ export async function createWorkbenchClientWindow(
     client.once('ready-to-show', () => showWindowWithoutStealingFocus(client))
 
     // The fragment never reaches an HTTP server; the bundled client clears it after pairing.
-    const hash = new URLSearchParams({ pairing: offer.pairingUrl }).toString()
-    if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
-      const url = new URL(WEB_CLIENT_INDEX_FILENAME, process.env.ELECTRON_RENDERER_URL)
-      url.searchParams.set('nativeWindow', '1')
-      url.hash = hash
-      await client.loadURL(url.href)
-    } else {
-      await client.loadFile(desktopRendererHtmlPath(WEB_CLIENT_INDEX_FILENAME), {
-        query: { nativeWindow: '1' },
-        hash
-      })
+    const url =
+      !app.isPackaged && process.env.ELECTRON_RENDERER_URL
+        ? new URL(WEB_CLIENT_INDEX_FILENAME, process.env.ELECTRON_RENDERER_URL)
+        : pathToFileURL(desktopRendererHtmlPath(WEB_CLIENT_INDEX_FILENAME))
+    url.searchParams.set('nativeWindow', '1')
+    if (initialWorkspace) {
+      url.searchParams.set('worktreeId', initialWorkspace.worktreeId)
+      url.searchParams.set('repoId', initialWorkspace.repoId)
     }
+    if ('install' in access) {
+      access.install(client, url)
+    } else {
+      url.hash = new URLSearchParams({ pairing: access.pairingUrl }).toString()
+    }
+    await client.loadURL(url.href)
     return client
   } catch {
     if (!window) {
-      releaseAccess()
+      access.dispose()
     } else if (!window.isDestroyed()) {
       window.destroy()
     }

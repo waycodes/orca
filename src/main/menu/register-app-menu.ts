@@ -27,7 +27,7 @@ export function getNextDefaultOnAppearanceSettingValue(current: boolean | undefi
 }
 
 type RegisterAppMenuOptions = AppMenuQuitHandlers & {
-  onNewWindow: () => void
+  onNewWindow: (window?: Electron.BaseWindow) => void
   onOpenSettings: () => void
   onOpenWorktreePalette: (window?: Electron.BaseWindow | null) => void
   onOpenSetupGuide: (window?: Electron.BaseWindow | null) => void
@@ -46,7 +46,7 @@ type RegisterAppMenuOptions = AppMenuQuitHandlers & {
   appMenuLabel?: string
 }
 
-function buildMenu(options: RegisterAppMenuOptions, forClient: boolean): Menu {
+function buildMenu(options: RegisterAppMenuOptions, client?: BrowserWindow): Menu {
   const {
     onOpenSettings,
     onOpenWorktreePalette,
@@ -67,7 +67,7 @@ function buildMenu(options: RegisterAppMenuOptions, forClient: boolean): Menu {
   // These commands use desktop preload IPC. A web client has its own in-page navigation.
   const hostOnly = (
     ...items: Electron.MenuItemConstructorOptions[]
-  ): Electron.MenuItemConstructorOptions[] => (forClient ? [] : items)
+  ): Electron.MenuItemConstructorOptions[] => (client ? [] : items)
   const appearance = getAppearanceState()
   const shortcutLabel = (actionId: KeybindingActionId): string => {
     const bindings = getEffectiveKeybindingsForAction(
@@ -279,10 +279,8 @@ function buildMenu(options: RegisterAppMenuOptions, forClient: boolean): Menu {
     ]
   }
 
-  const windowMenu = createAppWindowMenu(
-    translateMain('menu.window', 'Window'),
-    isMac,
-    options.onNewWindow
+  const windowMenu = createAppWindowMenu(translateMain('menu.window', 'Window'), isMac, (window) =>
+    options.onNewWindow(window ?? client)
   )
 
   const helpMenu: Electron.MenuItemConstructorOptions = {
@@ -305,7 +303,7 @@ function buildMenu(options: RegisterAppMenuOptions, forClient: boolean): Menu {
     editMenu,
     viewMenu,
     windowMenu,
-    ...(!isMac || !forClient ? [helpMenu] : [])
+    ...(!isMac || !client ? [helpMenu] : [])
   ]
 
   return Menu.buildFromTemplate(template)
@@ -315,7 +313,7 @@ let lastRegisterOptions: RegisterAppMenuOptions | null = null
 
 export function registerAppMenu(options: RegisterAppMenuOptions): void {
   lastRegisterOptions = options
-  applyWorkbenchMenus(buildMenu(options, false), () => buildMenu(options, true))
+  applyWorkbenchMenus(buildMenu(options), (client) => buildMenu(options, client))
 }
 
 /** Rebuild from the latest options because Electron does not reactively update checked state. */

@@ -33,7 +33,7 @@ import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
 import { requireActiveEnvironmentOrNull } from '../../runtime/client/web-runtime-session'
 import { UI_STORAGE_KEY, noopUnsubscribe, writeJson } from '../web-storage'
 import { writeWebChatReadMarkEdits, type WebChatReadMarks } from './web-chat-read-mark-storage'
-import { omitNativeWindowNavigation } from '../../web-native-window-navigation'
+import { isNativeWebWindow, omitNativeWindowNavigation } from '../../web-native-window-navigation'
 
 type UIUpdates = Parameters<PreloadApi['ui']['set']>[0]
 export type WebUiApi = NonNullable<PreloadApi['ui']> & {
@@ -46,21 +46,22 @@ export type WebUiApi = NonNullable<PreloadApi['ui']> & {
 
 /** Combines browser-local preferences with host persistence; acknowledged writes remain distinct from best-effort writes. */
 export function createWebUiApi(): WebUiApi {
-  const explorerRoots = createWebExplorerRootSync()
+  const explorerRoots = isNativeWebWindow() ? null : createWebExplorerRootSync()
   /** Captures the target host and strips browser-local or unsupported fields before sending a UI update. */
   const prepareHostUpdates = (updates: UIUpdates) => {
     const environmentId = requireActiveEnvironmentOrNull()?.id
     const hostUpdates = omitPairingLocalUiFields(omitNativeWindowNavigation(updates))
-    explorerRoots.prepare(environmentId, hostUpdates)
+    explorerRoots?.prepare(environmentId, hostUpdates)
     return { environmentId, hostUpdates }
   }
   const sendHostUpdatesWithAck = async (updates: UIUpdates): Promise<void> => {
     const { environmentId, hostUpdates } = prepareHostUpdates(updates)
     if (Object.keys(hostUpdates).length > 0) {
       await callRuntimeResult('ui.set', hostUpdates, 15_000)
-      explorerRoots.acknowledge(environmentId, hostUpdates)
+      explorerRoots?.acknowledge(environmentId, hostUpdates)
     }
     if (
+      explorerRoots &&
       updates.explorerDisplayRootByWorktree !== undefined &&
       hostUpdates.explorerDisplayRootByWorktree === undefined
     ) {
@@ -101,7 +102,7 @@ export function createWebUiApi(): WebUiApi {
         if (environmentId !== requireActiveEnvironmentOrNull()?.id) {
           return readLocalWebUIState()
         }
-        await explorerRoots.read(environmentId, result.ui)
+        await explorerRoots?.read(environmentId, result.ui)
         if (environmentId !== requireActiveEnvironmentOrNull()?.id) {
           return readLocalWebUIState()
         }

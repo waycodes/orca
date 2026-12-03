@@ -1,4 +1,5 @@
 import type { SleepingMailUiApi } from './ui-sleeping-mail-api'
+import type { ReadWorkbenchWindowSelection } from '../../../shared/app-lifecycle/windows/workbench-window-selection'
 import type {
   RuntimeEditorTabReveal,
   RuntimeFileOpenPosition
@@ -90,6 +91,8 @@ export type UiCommandEventApi = {
   setWithAck?: (args: Partial<PersistedUIState>) => Promise<void>
   recordFeatureInteraction: (id: FeatureInteractionId) => Promise<PersistedUIState>
   onStateChanged: (callback: (ui: PersistedUIState) => void) => () => void
+  /** Desktop menu only. No reply value means the owner is unknown. */
+  onRequestWorkbenchWindowSelection?: (callback: ReadWorkbenchWindowSelection) => () => void
   onOpenSettings: (callback: () => void) => () => void
   consumePendingOpenSettings: () => Promise<boolean>
   /** Main confirmed Quit Completely; consume the request before acting. */

@@ -1,16 +1,26 @@
 import type { PersistedUIState } from '../../../shared/orca-profiles/persisted-ui-state-types'
 
 export function isNativeWebWindow(): boolean {
-  return new URLSearchParams(window.location.search).get('nativeWindow') === '1'
+  return (
+    typeof window !== 'undefined' &&
+    (Boolean(window.orcaWorkbenchHost) ||
+      new URLSearchParams(window.location?.search).get('nativeWindow') === '1')
+  )
 }
 
 const WINDOW_NAVIGATION_FIELDS = [
   'activeView',
   'lastActiveRepoId',
   'lastActiveWorktreeId',
+  'sidebarWidth',
+  'rightSidebarWidth',
+  'sidebarBotsHeight',
+  'sidebarProjectsFirst',
   'rightSidebarOpen',
   'rightSidebarTab',
   'rightSidebarExplorerView',
+  'explorerDisplayRootByWorktree',
+  'showDotfilesByWorktree',
   'collapsedGroups',
   'groupBy',
   'sortBy',

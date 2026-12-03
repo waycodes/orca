@@ -6,6 +6,7 @@ import { Button } from '../ui/button'
 import { Checkbox } from '../ui/checkbox'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   translateHostAccessLinkError,
@@ -47,6 +48,7 @@ export function RuntimeHostAccessForm({
   onSubmit
 }: RuntimeHostAccessFormProps): React.JSX.Element {
   const t = useTranslate()
+  const webClient = isWebClientLocation()
   const [allowLoopback, setAllowLoopback] = useState(false)
   const parsed = useMemo(() => parseHostAccessLink(accessLink), [accessLink])
   const tunnelOverrideEnabled =
@@ -137,17 +139,28 @@ export function RuntimeHostAccessForm({
             )}
           </div>
           <p>
-            {t(
-              'auto.components.settings.RuntimeHostAccessForm.loopbackDescription',
-              'It uses {{endpoint}}, which points back to the device opening the link—not the other computer that created it.',
-              { endpoint: parsed.value.displayEndpoint }
-            )}
+            {webClient
+              ? t(
+                  'auto.components.settings.RuntimeHostAccessForm.loopbackDescription',
+                  'It uses {{endpoint}}, which points back to the device opening the link—not the other computer that created it.',
+                  { endpoint: parsed.value.displayEndpoint }
+                )
+              : t(
+                  'auto.components.settings.RuntimeHostAccessForm.localAddressDescription',
+                  'Use {{endpoint}} if the other Orca is running on this computer or an SSH tunnel forwards this address to it.',
+                  { endpoint: parsed.value.displayEndpoint }
+                )}
           </p>
           <p className="text-xs text-muted-foreground">
-            {t(
-              'auto.components.settings.RuntimeHostAccessForm.loopbackRecoveryTunnel',
-              'On the other computer, open Share this computer and create a link for Another device with its Tailscale or LAN address. If you reach it through an SSH tunnel, turn on the option below.'
-            )}
+            {webClient
+              ? t(
+                  'auto.components.settings.RuntimeHostAccessForm.loopbackRecoveryTunnel',
+                  'On the other computer, open Share this computer and create a link for Another device with its Tailscale or LAN address. If you reach it through an SSH tunnel, turn on the option below.'
+                )
+              : t(
+                  'auto.components.settings.RuntimeHostAccessForm.directNetworkLinkHelp',
+                  'To connect directly to another computer, use an access link with its Tailscale or LAN address.'
+                )}
           </p>
         </div>
       ) : null}
@@ -162,16 +175,26 @@ export function RuntimeHostAccessForm({
           />
           <span className="space-y-0.5">
             <span className="block">
-              {t(
-                'auto.components.settings.RuntimeHostAccessForm.sshTunnelReach',
-                'I reach this address through an SSH tunnel'
-              )}
+              {webClient
+                ? t(
+                    'auto.components.settings.RuntimeHostAccessForm.sshTunnelReach',
+                    'I reach this address through an SSH tunnel'
+                  )
+                : t(
+                    'auto.components.settings.RuntimeHostAccessForm.useLocalAddress',
+                    'Use this local address (same computer or SSH tunnel)'
+                  )}
             </span>
             <span className="block text-xs text-muted-foreground">
-              {t(
-                'auto.components.settings.RuntimeHostAccessForm.sshTunnelHelp',
-                'Keep the tunnel active while using this connection.'
-              )}
+              {webClient
+                ? t(
+                    'auto.components.settings.RuntimeHostAccessForm.sshTunnelHelp',
+                    'Keep the tunnel active while using this connection.'
+                  )
+                : t(
+                    'auto.components.settings.RuntimeHostAccessForm.keepLocalAddressAvailable',
+                    'Keep the other Orca running. If you use an SSH tunnel, keep it open too.'
+                  )}
             </span>
           </span>
         </label>
@@ -220,7 +243,7 @@ export function RuntimeHostAccessForm({
         </Button>
         <Button type="submit" size="sm" disabled={!canSubmit}>
           {busy ? <Loader2 className="animate-spin" /> : <Plus />}
-          {tunnelOverrideEnabled
+          {webClient && tunnelOverrideEnabled
             ? t(
                 'auto.components.settings.RuntimeHostAccessForm.addServerWithTunnel',
                 'Add via tunnel'

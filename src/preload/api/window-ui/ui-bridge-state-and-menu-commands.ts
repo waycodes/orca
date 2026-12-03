@@ -1,4 +1,5 @@
 import type { MarkdownDocument } from '../../../shared/file-listing/file-document'
+import { onRequestWorkbenchWindowSelection } from './workbench-window-selection-subscription'
 import type { BotDeepLinkOutcome } from '../../../shared/bot-deep-link'
 import type { BrowserTabCreateRequest } from '../../../shared/browser/workspaces/browser-tab-create-request'
 import { ipcRenderer } from 'electron'
@@ -24,6 +25,7 @@ export const uiStateAndMenuCommandsApi = {
     ipcRenderer.on('ui:stateChanged', listener)
     return () => ipcRenderer.removeListener('ui:stateChanged', listener)
   },
+  onRequestWorkbenchWindowSelection,
   onOpenSettings: (callback: () => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent) => callback()
     ipcRenderer.on('ui:openSettings', listener)

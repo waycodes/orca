@@ -22,6 +22,9 @@ import {
 import { WEB_SESSION_TAB_RPC_TIMEOUT_MS } from '../actions/web-session-tab-rpc-timeout'
 import { isServerFrameDrawnWorkspace } from '../frame-drawn/frame-drawn-server-workspace-set'
 import { isWebSessionTabsWorktreeRemovalFrame } from '../tracking/session-tabs-inventory-absence'
+import { resolveHostSessionTabIdForWebSessionTab } from '../identity/tracking-mappings'
+import { isNativeWebWindow } from '../../../web/web-native-window-navigation'
+import { isPairedWebClientWindow } from '../../../app-shell/chrome/desktop-window-chrome'
 
 /** The pane last reported per connection and workspace. Reporting again only when the desktop's own
  *  pane changes keeps two windows sharing one device id from steering the pick back and forth. */
@@ -111,6 +114,10 @@ export function reportVisibleTabPickToHost(
     generation: connectionGeneration(environmentId)
   })
   watchActiveWorkspace()
+  // A new native window owns a distinct device. Pin what it first shows before the host moves on.
+  if (isPairedWebClientWindow() && isNativeWebWindow() && !reportedPaneByWorkspace.has(frameKey)) {
+    reportIfStale(environmentId, snapshot)
+  }
   scheduleCheck(frameKey)
 }
 
@@ -125,47 +132,51 @@ function reportIfStale(environmentId: string, snapshot: RuntimeMobileSessionTabs
     return
   }
   const state = useAppStore.getState()
+  const nativeWindow = isPairedWebClientWindow() && isNativeWebWindow()
   // Only the workspace on screen: its pane attaches anyway, so a report can never start a terminal
   // the user isn't looking at. Without groups of its own the desktop shows the server's pick.
   if (
     state.activeWorktreeId !== worktreeId ||
     // Two paired servers can publish the same workspace id; only its owner hears about it.
     runtimeEnvironmentIdOrLocalUnlessTwin(state, worktreeId) !== environmentId ||
-    (state.groupsByWorktree[worktreeId] ?? []).length === 0
+    (!nativeWindow && (state.groupsByWorktree[worktreeId] ?? []).length === 0)
   ) {
     return
   }
-  const visible = visibleTerminalPane(worktreeId)
+  const visible = visibleHostedTab(worktreeId, environmentId, nativeWindow)
   if (!visible) {
     return
   }
   const { hostTabId, leafId: localLeafId } = visible
   // Name the exact pane: the server remembers a pane, not just a tab.
-  const target = snapshot.tabs.find(
-    (tab) =>
-      tab.type === 'terminal' &&
-      tab.parentTabId === hostTabId &&
-      (!localLeafId || tab.leafId === localLeafId)
+  const target = snapshot.tabs.find((tab) =>
+    tab.type === 'terminal'
+      ? tab.parentTabId === hostTabId && (!localLeafId || tab.leafId === localLeafId)
+      : tab.id === hostTabId
   )
-  if (target?.type !== 'terminal') {
+  if (!target) {
     return
   }
   const key = `${environmentId}\0${worktreeId}`
   // The connection is part of the value, so a new pairing or connection reports afresh.
-  const pane = `${connectionGeneration(environmentId)}\0${hostTabId}\0${target.leafId}`
-  if (snapshot.activeTabId === target.id) {
+  const sentGeneration = connectionGeneration(environmentId)
+  const reportedLeafId = target.type === 'terminal' ? target.leafId : undefined
+  const pane = `${sentGeneration}\0${hostTabId}\0${reportedLeafId ?? ''}`
+  const previous = reportedPaneByWorkspace.get(key)
+  if (
+    snapshot.activeTabId === target.id &&
+    (!nativeWindow || previous?.startsWith(`${sentGeneration}\0`))
+  ) {
     // In agreement: remember it, so a later change of this desktop's pane reports again.
     reportedPaneByWorkspace.set(key, pane)
     return
   }
   // A pending pane would be started by activation; its own attach handles that.
-  if (target.status !== 'ready' || reportedPaneByWorkspace.get(key) === pane) {
+  if ((target.type === 'terminal' && target.status !== 'ready') || previous === pane) {
     return
   }
   reportedPaneByWorkspace.set(key, pane)
-  const reportedLeafId = target.leafId
   const sentEpoch = teardownEpochByEnvironment.get(environmentId) ?? 0
-  const sentGeneration = connectionGeneration(environmentId)
   const stillCurrent = (): boolean =>
     (teardownEpochByEnvironment.get(environmentId) ?? 0) === sentEpoch &&
     connectionGeneration(environmentId) === sentGeneration
@@ -182,7 +193,7 @@ function reportIfStale(environmentId: string, snapshot: RuntimeMobileSessionTabs
     params: {
       worktree: toRuntimeWorktreeSelector(worktreeId),
       tabId: hostTabId,
-      leafId: target.leafId,
+      ...(reportedLeafId ? { leafId: reportedLeafId } : {}),
       notifyClients: false,
       navigation: 'caller',
       intent: 'automatic'
@@ -203,7 +214,7 @@ function reportIfStale(environmentId: string, snapshot: RuntimeMobileSessionTabs
       // Tried again on a later frame.
       retryLater()
     }
-    const now = visibleTerminalPane(worktreeId)
+    const now = visibleHostedTab(worktreeId, environmentId, nativeWindow)
     if (!now) {
       reassertVisibleNonTerminalTab(worktreeId, stillCurrent)
       return
@@ -263,14 +274,29 @@ function isSessionTabsFrame(
   )
 }
 
-/** The terminal pane the desktop shows in a workspace, by the host's tab id. */
-function visibleTerminalPane(
-  worktreeId: string
+/** A terminal pane, or a native window's visible mirrored browser, chat or editor tab. */
+function visibleHostedTab(
+  worktreeId: string,
+  environmentId: string,
+  includeNonTerminal: boolean
 ): { hostTabId: string; leafId: string | undefined } | null {
   const state = useAppStore.getState()
   const visibleId = resolveWebSessionVisibleTabId(state, worktreeId)
   const visible = state.unifiedTabsByWorktree[worktreeId]?.find((tab) => tab.id === visibleId)
-  if (visible?.contentType !== 'terminal' || !isWebTerminalSurfaceTabId(visible.entityId)) {
+  if (!visible) {
+    return null
+  }
+  if (visible.contentType !== 'terminal') {
+    const hostTabId =
+      includeNonTerminal &&
+      resolveHostSessionTabIdForWebSessionTab(state, {
+        environmentId,
+        worktreeId,
+        tabId: visible.id
+      })
+    return hostTabId ? { hostTabId, leafId: undefined } : null
+  }
+  if (!isWebTerminalSurfaceTabId(visible.entityId)) {
     return null
   }
   return {

@@ -21,6 +21,8 @@ export type StoredWebRuntimeEnvironment = Omit<PublicKnownRuntimeEnvironment, 'e
   hostDescriptor?: RuntimeHostDescriptor
   /** Paired where no key can be persisted: kept in memory only, never in localStorage. */
   sessionOnly?: true
+  /** This pairing can only authenticate through the native window's preload. */
+  workbenchHostKey?: true
   endpoints: {
     id: string
     kind: 'websocket'
@@ -187,6 +189,7 @@ export function redactStoredWebRuntimeEnvironment(
     compatibleEnvironmentIds: _compatibleEnvironmentIds,
     hostDescriptor: _hostDescriptor,
     sessionOnly: _sessionOnly,
+    workbenchHostKey: _workbenchHostKey,
     ...publicEnvironment
   } = environment
   return {
@@ -224,7 +227,7 @@ export function updateStoredEnvironmentRuntimeId(
   const next = {
     ...environment,
     runtimeId,
-    ...(pairedDeviceId ? { pairedDeviceId } : {}),
+    ...(!environment.workbenchHostKey && pairedDeviceId ? { pairedDeviceId } : {}),
     updatedAt: Date.now(),
     lastUsedAt: Date.now()
   }

@@ -10,12 +10,43 @@ import { createWebWorkspaceSessionApi } from './web-workspace-session-api'
 import { AcknowledgedWorkspaceSessionEntries } from '../../../lib/workspace/persistence/workspace-session-acknowledged-entries'
 import { patchHostSlice } from '../../../lib/workspace/persistence/workspace-session-host-entries-write'
 import { buildHydratedEditorSessionState } from '../../../store/slices/editor/hydration/hydrated-editor-session-state'
+import { importNativeWindowWorkspace } from './web-native-window-initial-workspace'
+import { fetchWorkspaceSessionWithRuntimeHostOwners } from '../../../lib/workspace/persistence/workspace-session-host-hydration'
+import { clearPairingInputFromAddressBar } from '../../pairing/web-pairing'
 
 afterEach(() => {
   webRuntimeState.activeEnvironment = null
   localStorage.clear()
   window.history.replaceState(null, '', '/')
 })
+
+it.each([
+  ['folder:notes', null],
+  ['ssh:machine|project::/my checkout', 'project']
+] as const)(
+  'imports the native launch workspace %s only once, without host session handles',
+  async (id, repoId) => {
+    const params = new URLSearchParams({ nativeWindow: '1', worktreeId: id, repoId: repoId ?? '' })
+    window.history.replaceState(null, '', `/web-index.html?${params}#pairing=local-offer`)
+    clearPairingInputFromAddressBar()
+    writeStoredRuntimeEnvironment(localStorage)
+    importNativeWindowWorkspace('web-env-1')
+    const api = createWebWorkspaceSessionApi().session!
+    const hostId = 'runtime:web-env-1'
+    const first = await fetchWorkspaceSessionWithRuntimeHostOwners(api, [], [hostId])
+    const worktreeId = repoId ? 'project::/my checkout' : 'folder:notes'
+    expect(first.session).toMatchObject({
+      activeWorktreeId: worktreeId,
+      activeRepoId: repoId,
+      activeWorkspaceExecutionHostId: hostId,
+      tabsByWorktree: {}
+    })
+    expect(first.runtimeHostIdByWorkspaceSessionKey[worktreeId]).toBe(hostId)
+    await api.patch({ activeWorktreeId: 'folder:other', activeRepoId: null })
+    importNativeWindowWorkspace('web-env-1')
+    expect((await api.get()).activeWorktreeId).toBe('folder:other')
+  }
+)
 
 it('restores this native window’s workspace and owner across reload without replaying a PTY', async () => {
   window.history.replaceState(null, '', '/web-index.html?nativeWindow=1')

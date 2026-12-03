@@ -1,6 +1,6 @@
 import '../assets/main.css'
 
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import ReactDOM from 'react-dom/client'
 import { useTranslation } from 'react-i18next'
@@ -25,6 +25,9 @@ import { installOsFileDropCancellationGuard } from '../lib/files/drop/os-file-dr
 import { installBodyOverlayAttributes } from '../lib/overlay-interaction/body-overlay-attributes'
 import { installAppKeyboardRouter } from '../lib/keyboard/app-keyboard-router'
 import { isNativeWebWindow } from './web-native-window-navigation'
+import { bootstrapWebWorkbenchHost } from './pairing/web-workbench-host'
+import { importNativeWindowWorkspace } from './preload-api/workspaces/web-native-window-initial-workspace'
+import type { WorkbenchHostBridge } from '../../../shared/app-lifecycle/windows/workbench-host-bridge'
 
 const disposeOsFileDropGuard = installOsFileDropCancellationGuard()
 import.meta.hot?.dispose(disposeOsFileDropGuard)
@@ -33,6 +36,7 @@ import.meta.hot?.dispose(disposeBodyOverlayAttributes)
 installAppKeyboardRouter()
 const App = lazy(() => import('../App'))
 const NativeWebWindowTitle = lazy(() => import('./NativeWebWindowTitle'))
+const workbenchHost = window.orcaWorkbenchHost
 const nativeWindow = isNativeWebWindow()
 if (nativeWindow) {
   document.title = 'Orca'
@@ -43,9 +47,13 @@ function WebRoot(): React.JSX.Element {
   // Why: current runtime links carry scope metadata. Runtime-scope offers keep
   // the instant save path; mobile/legacy-unknown offers must be shown/probed.
   const startupDecision = useMemo(() => {
+    const storedEnvironment = readStoredWebRuntimeEnvironment()
+    if (storedEnvironment?.workbenchHostKey) {
+      throw new Error('The desktop pairing bridge is unavailable in this window.')
+    }
     const decision = decideWebPairingStartup({
       initialPairingInput,
-      storedEnvironment: readStoredWebRuntimeEnvironment()
+      storedEnvironment
     })
     if (
       decision.kind === 'auto-save-runtime-offer' ||
@@ -85,6 +93,47 @@ function WebRoot(): React.JSX.Element {
     )
   }
 
+  return <ConnectedWorkbench />
+}
+
+function NativePairedWorkbench({
+  bridge
+}: {
+  bridge: WorkbenchHostBridge
+}): React.JSX.Element | null {
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState<Error | null>(null)
+  useEffect(() => {
+    let current = true
+    void bootstrapWebWorkbenchHost(bridge, () => current).then(
+      () => {
+        if (current) {
+          setReady(true)
+        }
+      },
+      () => {
+        if (current) {
+          setError(new Error('Could not connect this workbench window to its paired server.'))
+        }
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [bridge])
+  if (error) {
+    throw error
+  }
+  return ready ? <ConnectedWorkbench /> : null
+}
+
+function ConnectedWorkbench(): React.JSX.Element {
+  if (nativeWindow) {
+    const environment = readStoredWebRuntimeEnvironment()
+    if (environment) {
+      importNativeWindowWorkspace(environment.id)
+    }
+  }
   installWebPreloadApi()
   return (
     <>
@@ -110,13 +159,13 @@ function WebRootBoundary(): React.JSX.Element {
         'Retry the web client or reconnect to the paired runtime.'
       )}
     >
-      <WebRoot />
+      {workbenchHost ? <NativePairedWorkbench bridge={workbenchHost} /> : <WebRoot />}
     </RecoverableRenderErrorBoundary>
   )
 }
 
 // Why await: where a new pairing may be stored depends on what this browser can keep secret.
-void initWebDeviceKeySupport()
+void (workbenchHost ? Promise.resolve() : initWebDeviceKeySupport())
   .catch((error: unknown) => console.warn('[web] Device key probe failed', error))
   .finally(() => {
     ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(

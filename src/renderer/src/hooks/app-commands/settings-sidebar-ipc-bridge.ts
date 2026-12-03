@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { useAppStore } from '../../store/index'
 import { showWorkspaceListThen } from '../../components/app-rail/app-rail-navigation'
 import { openPluginInstallLink } from '../../store/plugins/navigation/plugin-preview-request'
+import { getWorkbenchWindowSelection } from '@/store/workspaces/selection/workbench-window-selection'
 
 function getShortcutPlatform(): NodeJS.Platform {
   if (navigator.userAgent.includes('Mac')) {
@@ -21,6 +22,12 @@ function getShortcutPlatform(): NodeJS.Platform {
 }
 
 export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): void {
+  const unsubscribeSelection = window.api.ui.onRequestWorkbenchWindowSelection?.(() =>
+    getWorkbenchWindowSelection(useAppStore.getState())
+  )
+  if (unsubscribeSelection) {
+    unsubs.push(unsubscribeSelection)
+  }
   unsubs.push(
     window.api.ui.onOpenSettings(() => {
       useAppStore.getState().openSettingsPage()
