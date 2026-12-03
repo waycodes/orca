@@ -14,6 +14,7 @@ import {
 } from '@/lib/simulator/tabs/ensure-simulator-tab'
 import { buildDuplicatedBrowserTabOptions } from '@/lib/browser/workspace/duplicate-browser-tab-options'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
+import { getActiveWorkspaceExecutionHostId } from '@/lib/workspace/ownership/active-workspace-host'
 import { browserWorkspaceHasRemoteOwner } from '@/runtime/browser/ownership/remote-browser-tab-ownership'
 import { getClientCreationActionPolicy } from '@/lib/workspace/creation/surface-policy/client-creation-action-policy'
 import { useTranslate } from '@/i18n/use-translate'
@@ -122,10 +123,9 @@ export function useTabGroupCreationCommands({
     },
     newTerminalWithShell: (shellOverride: string) => {
       void (async () => {
-        const environmentId = runtimeEnvironmentIdOrLocalUnlessTwin(
-          useAppStore.getState(),
-          worktreeId
-        )
+        const state = useAppStore.getState()
+        const environmentId = runtimeEnvironmentIdOrLocalUnlessTwin(state, worktreeId)
+        const selectedWorkspaceHostId = getActiveWorkspaceExecutionHostId(state, worktreeId)
         const outcome = await createWebRuntimeSessionTerminal(
           {
             worktreeId,
@@ -140,7 +140,7 @@ export function useTabGroupCreationCommands({
           return
         }
         const tabId = createBrowserUuid()
-        createTab(worktreeId, groupId, shellOverride, { id: tabId })
+        createTab(worktreeId, groupId, shellOverride, { id: tabId, selectedWorkspaceHostId })
         setActiveTab(tabId)
         setActiveTabType('terminal', worktreeId)
         focusTerminalTabSurface(tabId)

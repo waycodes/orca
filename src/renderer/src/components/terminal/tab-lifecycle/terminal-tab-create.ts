@@ -2,6 +2,7 @@ import { useAppStore } from '@/store'
 import { createWebRuntimeSessionTerminal } from '@/runtime/hosted-terminals/creation/web-runtime-terminal-creation'
 import { isWebRuntimeSessionActive } from '@/runtime/web-session-tabs-sync/identity/web-runtime-session-environment'
 import { resolveTerminalWorktreeRoute } from '@/lib/workspace/ownership/terminal-worktree-route'
+import { getActiveWorkspaceExecutionHostId } from '@/lib/workspace/ownership/active-workspace-host'
 import { persistAgentLaunchTabOrder } from '@/lib/agent-session/launch/pane/launch-agent-tab-order'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 
@@ -51,6 +52,7 @@ export function createNewTerminalTab(
   const tabId = createBrowserUuid()
   state.createTab(activeWorktreeId, undefined, shellOverride, {
     id: tabId,
+    selectedWorkspaceHostId: getActiveWorkspaceExecutionHostId(state, activeWorktreeId),
     ...(options?.startupCwd ? { startupCwd: options.startupCwd } : {}),
     ...(options?.command ? { pendingStartup: { command: options.command } } : {})
   })

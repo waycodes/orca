@@ -16,6 +16,7 @@ import { openTabBarEntry } from '../../tab-bar/create-entry/tab-create-entry-act
 import type { TabCreateEntryArgs } from '../../tab-bar/create-entry/tab-create-entry-action'
 import { translate } from '@/i18n/i18n'
 import { getActiveWorktreeRuntimeEnvironmentId } from '../workbench/terminal-workspace-model'
+import { getActiveWorkspaceExecutionHostId } from '@/lib/workspace/ownership/active-workspace-host'
 import type { TerminalColdActivationController } from '../workspace-mounting/terminal-cold-activation'
 import type { TabSplitDirection } from '@/store/slices/tabs/tabs-slice-contract'
 
@@ -56,7 +57,13 @@ export function useTerminalCreateActions(controller: TerminalColdActivationContr
         return
       }
       const tabId = createBrowserUuid()
-      createTab(activeWorktreeId, undefined, shellOverride, { id: tabId })
+      createTab(activeWorktreeId, undefined, shellOverride, {
+        id: tabId,
+        selectedWorkspaceHostId: getActiveWorkspaceExecutionHostId(
+          useAppStore.getState(),
+          activeWorktreeId
+        )
+      })
       setActiveTabType('terminal', activeWorktreeId)
       persistAgentLaunchTabOrder(activeWorktreeId, tabId)
       focusTerminalTabSurface(tabId)

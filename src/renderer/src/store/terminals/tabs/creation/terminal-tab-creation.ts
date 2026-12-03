@@ -104,7 +104,7 @@ export function createTerminalTabCreationActions(
         const quickCommandLabel = options?.quickCommandLabel?.trim()
         const startupCwd = options?.startupCwd
         const facts = options?.executionFacts
-        const { folder, createdShellOverride } = resolveTerminalCreatedShell(
+        const { executionHostId, createdShellOverride } = resolveTerminalCreatedShell(
           s,
           worktreeId,
           shellOverride,
@@ -200,7 +200,7 @@ export function createTerminalTabCreationActions(
           groupId: group.id,
           worktreeId,
           contentType: 'terminal' as const,
-          ...(facts || folder ? { executionHostId: facts?.hostId ?? folder?.hostId } : {}),
+          ...(executionHostId ? { executionHostId } : {}),
           label: tab.title,
           ...(tab.quickCommandLabel?.trim()
             ? { quickCommandLabel: tab.quickCommandLabel.trim() }

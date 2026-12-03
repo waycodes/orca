@@ -1,5 +1,7 @@
 import { getLocalProjectExecutionRuntimeContext } from '@/runtime/hosts/preflight/local-preflight-context'
 import { getProjectRuntimeFolder } from '@/runtime/hosts/wsl/local-project-runtime-workspace'
+import { resolveQualifiedWorktreeExecutionOwner } from '@/lib/workspace/ownership/qualified-worktree-execution-owner'
+import { selectWorktreesByRepo } from '../../../workspaces/catalog/workspace-record-fields'
 import { findLocalFolderWorkspaceRuntimeRepo } from '../../../../../../shared/folder-workspaces/folder-workspace-execution-host'
 import { folderWorkspaceToWorktree } from '../../../../../../shared/folder-workspaces/folder-workspace-worktree'
 import { isWslUncPath } from '../../../../../../shared/file-access/wsl-paths'
@@ -19,7 +21,23 @@ export function resolveTerminalCreatedShell(
   options: Parameters<TerminalActions['createTab']>[3],
   facts: TerminalCreationExecutionFacts | undefined
 ) {
-  const folder = getProjectRuntimeFolder(s, worktreeId, facts?.hostId)
+  const selectedHostId = options?.selectedWorkspaceHostId
+  const folder = getProjectRuntimeFolder(
+    s,
+    worktreeId,
+    facts?.hostId ?? selectedHostId ?? undefined
+  )
+  const owner =
+    facts ??
+    folder ??
+    (selectedHostId
+      ? resolveQualifiedWorktreeExecutionOwner(
+          selectWorktreesByRepo(s),
+          s.repos,
+          worktreeId,
+          selectedHostId
+        )
+      : null)
   const selectedFolder = folder
     ? {
         ...folder.workspace,
@@ -33,11 +51,9 @@ export function resolveTerminalCreatedShell(
     selectedFolder && runtimeRepo
       ? { ...folderWorkspaceToWorktree(selectedFolder), repoId: runtimeRepo.id }
       : undefined
-  const remoteConnectionId = facts
-    ? facts.connectionId
-    : folder
-      ? folder.connectionId
-      : getRemoteConnectionIdForWorktree(s, worktreeId)
+  const remoteConnectionId = owner
+    ? owner.connectionId
+    : getRemoteConnectionIdForWorktree(s, worktreeId)
   const isRemoteWorktree = facts?.isRemote ?? Boolean(remoteConnectionId)
   const isWslWorktree =
     facts?.isWsl ??
@@ -69,5 +85,8 @@ export function resolveTerminalCreatedShell(
               : undefined
           )
   )
-  return { folder, createdShellOverride }
+  return {
+    executionHostId: owner?.hostId,
+    createdShellOverride
+  }
 }
