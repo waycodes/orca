@@ -1,7 +1,7 @@
 import type { AppState } from '../../types'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { findKnownWorktreeById } from '../../slices/worktrees/listing/detected-worktree-meta'
-import { getSelectedFolderTwinHostId } from '../../../lib/workspace/ownership/folder-workspace-runtime-owner'
+import { isTwinWorkspace } from '../../../lib/workspace/ownership/resolve-owner'
 
 type WorktreeLookupHostState = Pick<AppState, 'activeWorktreeId' | 'activeWorkspaceExecutionHostId'>
 
@@ -34,13 +34,17 @@ export function selectKnownWorktreeById(
     : null
 }
 
-/** File lists keep host-less git ownership; a folder twin resolves on the copy the user selected. */
-export function selectFileListWorktree(
-  state: WorktreeLookupHostState & Parameters<typeof findKnownWorktreeById>[0],
-  worktreeId: string | null
+/** Host-bound actions need the selected copy when more than one host publishes the same workspace. */
+export function selectUnambiguousWorktree(
+  state: WorktreeLookupHostState &
+    Parameters<typeof findKnownWorktreeById>[0] &
+    Pick<AppState, 'repos'>,
+  worktreeId: string | null,
+  executionHostId?: ExecutionHostId
 ): NonNullable<ReturnType<typeof findKnownWorktreeById>> | null {
-  return worktreeId
-    ? (findKnownWorktreeById(state, worktreeId, getSelectedFolderTwinHostId(state, worktreeId)) ??
-        null)
-    : null
+  return !executionHostId && isTwinWorkspace(state, worktreeId)
+    ? null
+    : selectKnownWorktreeById(state, worktreeId, executionHostId)
 }
+
+export { selectUnambiguousWorktree as selectFileListWorktree }

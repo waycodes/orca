@@ -14,7 +14,7 @@ import { sanitizeWebRuntimeWorkspaceSession } from './web-workspace-session'
 const IMPORTED_KEY = 'orca.web.nativeWindow.initialWorkspaceImported.v1'
 
 /** Seed only this window's initial selection. Its later navigation and reloads own these fields. */
-export function importNativeWindowWorkspace(environmentId: string): void {
+export function importNativeWindowWorkspace(localEnvironmentId: string): void {
   const query = new URLSearchParams(window.location.search)
   const selected = query.get('worktreeId')
   if (!selected || window.localStorage.getItem(IMPORTED_KEY)) {
@@ -25,8 +25,7 @@ export function importNativeWindowWorkspace(environmentId: string): void {
     parseWorkspaceKey(worktreeId)?.type === 'folder'
       ? null
       : query.get('repoId') || splitWorktreeId(worktreeId)?.repoId || null
-  // Even SSH workspaces are reached through the server this window paired with.
-  const hostId = toRuntimeExecutionHostId(environmentId)
+  const hostId = toRuntimeExecutionHostId(query.get('initialEnvironmentId') || localEnvironmentId)
   writeJson(UI_STORAGE_KEY, {
     ...readJson<Partial<PersistedUIState>>(UI_STORAGE_KEY, {}),
     lastActiveWorktreeId: worktreeId,

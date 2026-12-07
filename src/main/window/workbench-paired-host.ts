@@ -17,7 +17,8 @@ import { takeWorkbenchWindowKey } from './workbench-window-key-slots'
 /** A different device ID per live window keeps the server's tab selection private to that window. */
 export async function registerWorkbenchWindowKey(
   environment: KnownRuntimeEnvironment,
-  installationId: string
+  installationId: string,
+  signal: AbortSignal
 ) {
   const connection = getPreferredPairedRuntimeConnection(environment)
   const { key, release } = takeWorkbenchWindowKey(connection, environment.id, installationId)
@@ -39,7 +40,7 @@ export async function registerWorkbenchWindowKey(
           throw new Error('The paired server does not support temporary window identities.')
         }
       },
-      undefined,
+      signal,
       ELECTRON_REMOTE_RUNTIME_CLIENT_CAPABILITIES,
       {
         paramsForStatus: (_status, transcriptHashB64) => {

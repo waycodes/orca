@@ -1,106 +1,182 @@
-import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
-import {
-  WORKBENCH_HOST_BOOTSTRAP,
-  WORKBENCH_HOST_SIGN_AUTH
-} from '../../shared/app-lifecycle/windows/workbench-host-bridge'
-import {
-  getRuntimeEnvironmentRegistryRoot,
-  readRegisteredPairingRevision
-} from '../ipc/runtime-environments/catalog/runtime-environment-registry-root'
+import type { KnownRuntimeEnvironment } from '../../shared/remote-runtime/host-catalog/runtime-environments'
+import { getRuntimeEnvironmentCapabilityIncarnation } from '../ipc/runtime-environments/connections/runtime-environment-capability-evidence'
 import {
   isRuntimeEnvironmentManuallyDisconnected,
   runtimeEnvironmentManualDisconnectCount
 } from '../ipc/runtime-environments/connectivity/runtime-environment-manual-disconnect'
-import { getRuntimeEnvironmentCapabilityIncarnation } from '../ipc/runtime-environments/connections/runtime-environment-capability-evidence'
-import { onRuntimeEnvironmentTransportGenerationRetired } from '../ipc/runtime-environments/connections/runtime-environment-transport-generation'
-import { resolveManagedRuntimeEnvironment } from '../ipc/runtime-environments/managed-orcad/runtime-environment-managed-tunnel'
-import { registerWorkbenchWindowKey } from './workbench-paired-host'
-import { pairedDesktopInstanceId } from '../ipc/runtime-environments/connections/paired-desktop-instance-id'
-import { onRuntimeEnvironmentRemoved } from '../ipc/runtime-environments/catalog/runtime-environment-removal-hooks'
+import type { registerWorkbenchWindowKey } from './workbench-paired-host'
 
-export async function createPairedWindowAccess(environmentId: string) {
-  const epoch = getRuntimeEnvironmentCapabilityIncarnation(environmentId)
-  const disconnectCount = runtimeEnvironmentManualDisconnectCount(environmentId)
-  let retired = false
-  const isCurrent = () =>
-    !retired &&
-    !isRuntimeEnvironmentManuallyDisconnected(environmentId) &&
-    epoch === getRuntimeEnvironmentCapabilityIncarnation(environmentId) &&
-    disconnectCount === runtimeEnvironmentManualDisconnectCount(environmentId)
-  if (!isCurrent()) {
-    throw new Error('The selected server is disconnected.')
-  }
-  const environment = await resolveManagedRuntimeEnvironment(
-    getRuntimeEnvironmentRegistryRoot(),
-    environmentId
-  )
-  if (environment.id !== environmentId || !isCurrent()) {
-    throw new Error('The selected pairing changed.')
-  }
-  const key = await registerWorkbenchWindowKey(
-    environment,
-    await pairedDesktopInstanceId(getRuntimeEnvironmentRegistryRoot())
-  )
-  try {
-    const revision = await readRegisteredPairingRevision(environmentId)
-    if (revision !== (environment.pairingRevision ?? environment.createdAt) || !isCurrent()) {
-      throw new Error('The selected pairing changed.')
+type WindowKey = Awaited<ReturnType<typeof registerWorkbenchWindowKey>>
+type PairingFence = { revision: number; incarnation: number; disconnects: number }
+type WindowHost = PairingFence & {
+  controller: AbortController
+  registration: Promise<WindowKey>
+  deviceId?: string
+}
+
+/** Window-owned keys, including registrations still in flight when a pairing is retired. */
+export class WorkbenchHostAccess {
+  private readonly hosts = new Map<string, WindowHost>()
+  private closed = false
+
+  constructor(
+    private readonly services: {
+      read: (id: string, revision: number) => Promise<KnownRuntimeEnvironment>
+      register: (environment: KnownRuntimeEnvironment, signal: AbortSignal) => Promise<WindowKey>
+      closeConnections: (id: string, pairingRetired: boolean) => void
     }
-    return {
-      dispose: key.dispose,
-      install(client: BrowserWindow, document: URL): void {
-        const contents = client.webContents
-        if (!isCurrent()) {
-          throw new Error('The selected pairing changed.')
-        }
-        const admit = (event: IpcMainInvokeEvent) => {
-          const frame = event.senderFrame
-          if (!isCurrent() || event.sender !== contents || !frame || frame !== contents.mainFrame) {
-            throw new Error('This window cannot use the selected pairing.')
-          }
-          const url = new URL(frame.url)
-          if (
-            url.protocol !== document.protocol ||
-            url.host !== document.host ||
-            url.pathname !== document.pathname
-          ) {
-            throw new Error('This document cannot use the selected pairing.')
-          }
-        }
-        contents.ipc.handle(WORKBENCH_HOST_BOOTSTRAP, (event) => {
-          admit(event)
-          return key.details
-        })
-        contents.ipc.handle(WORKBENCH_HOST_SIGN_AUTH, (event, hash: unknown) => {
-          admit(event)
-          if (!(hash instanceof Uint8Array) || hash.byteLength !== 32) {
-            throw new Error('Invalid handshake transcript.')
-          }
-          return key.signAuth(hash)
-        })
-        // Discard active sockets when the user disconnects, forgets or replaces the pairing.
-        const retire = (id: string) => {
-          if (id === environmentId && !retired && !client.isDestroyed()) {
-            retired = true
-            // Unload the authenticated document without bypassing its unsaved-file guard.
-            void contents.session.closeAllConnections().catch(() => {})
-            client.close()
-          }
-        }
-        const stopRemoved = onRuntimeEnvironmentRemoved(retire)
-        const stopTransport = onRuntimeEnvironmentTransportGenerationRetired((id) => {
-          if (!isCurrent()) {
-            retire(id)
-          }
-        })
-        client.once('closed', () => {
-          stopRemoved()
-          stopTransport()
-        })
+  ) {}
+
+  private current(id: string, fence: PairingFence): boolean {
+    return (
+      !this.closed &&
+      !isRuntimeEnvironmentManuallyDisconnected(id) &&
+      fence.incarnation === getRuntimeEnvironmentCapabilityIncarnation(id) &&
+      fence.disconnects === runtimeEnvironmentManualDisconnectCount(id)
+    )
+  }
+
+  private assertCurrent(id: string, fence: PairingFence): void {
+    if (!this.current(id, fence)) {
+      throw new Error('The selected server pairing was retired.')
+    }
+  }
+
+  async connect(
+    id: string,
+    revision: number,
+    assertDocument: () => void,
+    replaceDeviceId?: string
+  ) {
+    const fence = {
+      revision,
+      incarnation: getRuntimeEnvironmentCapabilityIncarnation(id),
+      disconnects: runtimeEnvironmentManualDisconnectCount(id)
+    }
+    this.assertCurrent(id, fence)
+    const previous = this.hosts.get(id)
+    const environment = await this.services.read(id, revision)
+    assertDocument()
+    this.assertCurrent(id, fence)
+    let host = this.hosts.get(id)
+    const replacing =
+      !!host &&
+      host === previous &&
+      host.revision === revision &&
+      this.current(id, host) &&
+      replaceDeviceId !== undefined &&
+      host.deviceId === replaceDeviceId
+    if (host?.revision !== revision || !this.current(id, host) || replacing) {
+      // A delayed lookup cannot displace a newer registration or resurrect a retired one.
+      if (host !== previous) {
+        throw new Error('The selected server pairing changed.')
+      }
+      if (host) {
+        this.release(id, host)
+        this.services.closeConnections(id, !replacing)
+      }
+      const controller = new AbortController()
+      host = { ...fence, controller, registration: this.register(environment, fence, controller) }
+      this.hosts.set(id, host)
+    }
+    const key = await host.registration.catch((error) => {
+      if (this.hosts.get(id) === host) {
+        this.hosts.delete(id)
+      }
+      throw error
+    })
+    this.assertCurrent(id, host)
+    host.controller.signal.throwIfAborted()
+    assertDocument()
+    host.deviceId = key.details.deviceId
+    return key.details
+  }
+
+  private async register(
+    environment: KnownRuntimeEnvironment,
+    fence: PairingFence,
+    controller: AbortController
+  ) {
+    const key = await this.services.register(environment, controller.signal)
+    try {
+      await this.services.read(environment.id, fence.revision)
+      this.assertCurrent(environment.id, fence)
+      controller.signal.throwIfAborted()
+      return key
+    } catch (error) {
+      key.dispose()
+      throw error
+    }
+  }
+
+  async signAuth(id: string, revision: number, hash: Uint8Array, assertDocument: () => void) {
+    const host = this.hosts.get(id)
+    if (!host || host.revision !== revision) {
+      throw new Error('No window key for this pairing.')
+    }
+    const key = await host.registration
+    try {
+      await this.services.read(id, revision)
+    } catch (error) {
+      if (this.hosts.get(id) === host) {
+        this.retire(id)
+      }
+      throw error
+    }
+    assertDocument()
+    this.assertCurrent(id, host)
+    host.controller.signal.throwIfAborted()
+    return key.signAuth(hash)
+  }
+
+  private release(id: string, host: WindowHost): void {
+    this.hosts.delete(id)
+    host.controller.abort()
+    // Even a retirement between registration resolving and its caller resuming releases the key.
+    void host.registration.then(
+      (key) => key.dispose(),
+      () => {}
+    )
+  }
+
+  retire(id: string): void {
+    const host = this.hosts.get(id)
+    if (host) {
+      this.release(id, host)
+      if (!this.closed) {
+        this.services.closeConnections(id, true)
       }
     }
-  } catch (error) {
-    key.dispose()
-    throw error
+  }
+
+  retireIfDisconnected(id: string): void {
+    const host = this.hosts.get(id)
+    if (host && !this.current(id, host)) {
+      this.retire(id)
+    }
+  }
+
+  async reconcile(
+    list: () => Promise<{ id: string; pairingRevision?: number; createdAt: number }[]>
+  ): Promise<void> {
+    if (!this.hosts.size) {
+      return
+    }
+    const captured = [...this.hosts]
+    const revisions = new Map(
+      (await list()).map((row) => [row.id, row.pairingRevision ?? row.createdAt])
+    )
+    for (const [id, host] of captured) {
+      if (this.hosts.get(id) === host && revisions.get(id) !== host.revision) {
+        this.retire(id)
+      }
+    }
+  }
+
+  close(): void {
+    this.closed = true
+    for (const id of this.hosts.keys()) {
+      this.retire(id)
+    }
   }
 }

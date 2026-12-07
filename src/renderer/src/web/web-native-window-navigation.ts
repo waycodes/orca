@@ -3,7 +3,7 @@ import type { PersistedUIState } from '../../../shared/orca-profiles/persisted-u
 export function isNativeWebWindow(): boolean {
   return (
     typeof window !== 'undefined' &&
-    (Boolean(window.orcaWorkbenchHost) ||
+    (Boolean(window.orcaWorkbenchCatalog) ||
       new URLSearchParams(window.location?.search).get('nativeWindow') === '1')
   )
 }

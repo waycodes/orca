@@ -61,9 +61,13 @@ import { createWorkspaceCleanupApi } from './preload-api/workspaces/web-workspac
 import { createWebWorkspaceSessionApi } from './preload-api/workspaces/web-workspace-session-api'
 import { createWorktreesApi } from './preload-api/workspaces/web-worktrees-api'
 import { readStoredWebRuntimeEnvironment } from './pairing/web-runtime-environment'
+import { setWorkbenchLocalEnvironmentId } from '../app-shell/platform/paired-web-client-host'
 
 export function installWebPreloadApi(): void {
   webRuntimeState.activeEnvironment = readStoredWebRuntimeEnvironment()
+  if (window.orcaWorkbenchCatalog) {
+    setWorkbenchLocalEnvironmentId(webRuntimeState.activeEnvironment?.id ?? null)
+  }
   const webWindow = window as unknown as { __ORCA_WEB_CLIENT__?: boolean }
   webWindow.__ORCA_WEB_CLIENT__ = true
   window.api = withFallback(createWebPreloadApi(), []) as PreloadApi

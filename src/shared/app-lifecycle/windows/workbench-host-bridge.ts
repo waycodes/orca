@@ -1,4 +1,6 @@
-/** Only the paired window's public connection details cross the preload. */
+import type { PublicKnownRuntimeEnvironment } from '../../remote-runtime/host-catalog/runtime-environments'
+
+/** Only public connection details for the window's temporary key cross the preload. */
 export type WorkbenchHostConnection = {
   name: string
   endpoint: string
@@ -7,11 +9,23 @@ export type WorkbenchHostConnection = {
   devicePublicKeyB64: string
 }
 
-export type WorkbenchHostBridge = {
-  bootstrap: () => Promise<WorkbenchHostConnection>
-  signAuth: (transcriptHash: Uint8Array) => Promise<Uint8Array>
+export type WorkbenchCatalogBridge = {
+  list: () => Promise<PublicKnownRuntimeEnvironment[]>
+  connect: (
+    environmentId: string,
+    pairingRevision: number,
+    replaceDeviceId?: string
+  ) => Promise<WorkbenchHostConnection>
+  signAuth: (
+    environmentId: string,
+    pairingRevision: number,
+    transcriptHash: Uint8Array
+  ) => Promise<Uint8Array>
+  onRetired: (callback: (environmentId: string) => void) => () => void
+  onCatalogChanged: (callback: () => void) => () => void
 }
 
-export const WORKBENCH_HOST_BOOTSTRAP = 'workbenchHost:bootstrap'
-export const WORKBENCH_HOST_SIGN_AUTH = 'workbenchHost:signAuth'
-export const WORKBENCH_PAIRED_HOST_ARGUMENT = '--orca-workbench-paired-host'
+export const WORKBENCH_CATALOG_LIST = 'workbenchCatalog:list'
+export const WORKBENCH_CATALOG_CONNECT = 'workbenchCatalog:connect'
+export const WORKBENCH_CATALOG_SIGN_AUTH = 'workbenchCatalog:signAuth'
+export const WORKBENCH_CATALOG_RETIRED = 'workbenchCatalog:retired'

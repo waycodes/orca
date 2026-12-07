@@ -43,6 +43,11 @@ export const webRuntimeState: {
 }
 
 const statusListeners = new Set<(snapshot: RuntimeHostStatusSnapshot) => void>()
+export function publishWebRuntimeStatus(snapshot: RuntimeHostStatusSnapshot): void {
+  for (const listener of statusListeners) {
+    listener(snapshot)
+  }
+}
 export function subscribeWebRuntimeStatus(
   callback: (snapshot: RuntimeHostStatusSnapshot) => void
 ): () => void {
@@ -73,12 +78,18 @@ export async function observeWebRuntimeStatus(
     credential: credentialFor(environment)
   })
   try {
-    return (await transient.call('status.get', undefined, {
-      timeoutMs
-    })) as RuntimeHostStatusResponse
+    return await readTransientWebRuntimeStatus(transient, timeoutMs)
   } finally {
     transient.close()
   }
+}
+
+export function readTransientWebRuntimeStatus(
+  client: WebRuntimeClient,
+  timeoutMs?: number
+): Promise<RuntimeHostStatusResponse> {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: status.get's declared RPC result is RuntimeStatus; the generic web client accepts any method name.
+  return client.call('status.get', undefined, { timeoutMs }) as Promise<RuntimeHostStatusResponse>
 }
 
 export const manuallyDisconnectedEnvironmentIds = new Set<string>()
@@ -112,11 +123,7 @@ export function getClientForEnvironment(
         status: {
           environmentId: environment.id,
           pairingRevision: environment.pairingRevision ?? environment.createdAt,
-          publish: (snapshot) => {
-            for (const listener of statusListeners) {
-              listener(snapshot)
-            }
-          },
+          publish: publishWebRuntimeStatus,
           verified: (response) => updateEnvironmentFromResponse(environment, response)
         }
       }
@@ -164,7 +171,7 @@ export function removeActiveRuntimeEnvironment(): void {
 }
 
 export function manuallyDisconnectedResponse(
-  environment: StoredWebRuntimeEnvironment
+  environment: Pick<StoredWebRuntimeEnvironment, 'runtimeId'>
 ): RuntimeRpcResponse<never> {
   return {
     id: 'runtime.manualDisconnect',

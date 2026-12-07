@@ -2,6 +2,7 @@ import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rp
 import { useAppStore } from '../../../store/index'
 import { unwrapRuntimeRpcResult } from '../../rpc/calls/runtime-rpc-result'
 import { toRuntimeWorktreeSelector } from '../../rpc/targets/runtime-worktree-selector'
+import { prepareWorkbenchRecipeVmOpen } from '../../ephemeral-vm/workbench-recipe-vm-open'
 import {
   captureRuntimeEnvironmentCall,
   captureWebSessionIntentOwner,
@@ -23,10 +24,18 @@ export async function activateWebRuntimeSessionWorktree(args: {
   if (!environmentId || !isWebRuntimeSessionActive(environmentId)) {
     return false
   }
-  const intentOwner = captureWebSessionIntentOwner(environmentId)
-  const callEnvironment = captureRuntimeEnvironmentCall(environmentId, intentOwner.pairingRevision)
-
   try {
+    const intentOwner = captureWebSessionIntentOwner(environmentId)
+    if (globalThis.window?.orcaWorkbenchCatalog) {
+      intentOwner.pairingRevision = await prepareWorkbenchRecipeVmOpen(
+        environmentId,
+        intentOwner.pairingRevision
+      )
+    }
+    const callEnvironment = captureRuntimeEnvironmentCall(
+      environmentId,
+      intentOwner.pairingRevision
+    )
     const response = await callEnvironment({
       method: 'worktree.activate',
       params: {

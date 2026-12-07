@@ -4,6 +4,8 @@ import type {
   WorktreeSetupLaunch
 } from '../../../../../shared/worktree/creation/launch-types'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import { toRuntimeExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import { getActiveWorkspaceExecutionHostId } from '../ownership/active-workspace-host'
 import type { PendingSidebarWorktreeReveal } from '@/store/slices/ui/ui-slice-contract-core'
 import type { WorktreeStartupPayload } from '@/lib/workspace/creation/worktree-startup-payload'
 import type { IssueCommandLaunch } from '@/lib/workspace/activation/initial-surface/worktree-setup-issue-command-queue'
@@ -36,6 +38,23 @@ export type WorktreeActivationOptions = WorktreeActivationSurfaceSelection & {
   createNewTerminalForStartup?: boolean
   /** Keep sidebar filters intact when navigating to a hidden target. */
   clearSidebarFilters?: boolean
+}
+
+/** Opening another surface in the same workspace must keep its selected host. */
+export function qualifyWorkspaceActivation<
+  T extends { executionHostId?: ExecutionHostId; runtimeEnvironmentId?: string | null }
+>(
+  state: Parameters<typeof getActiveWorkspaceExecutionHostId>[0],
+  workspaceId: string,
+  opts: T | undefined
+) {
+  if (!globalThis.window?.orcaWorkbenchCatalog || opts?.executionHostId) {
+    return opts
+  }
+  const executionHostId = opts?.runtimeEnvironmentId
+    ? toRuntimeExecutionHostId(opts.runtimeEnvironmentId)
+    : getActiveWorkspaceExecutionHostId(state, workspaceId)
+  return executionHostId ? { ...opts, executionHostId } : opts
 }
 
 /** Create-time only: an agent selection suppresses the shell its own surface will replace. */

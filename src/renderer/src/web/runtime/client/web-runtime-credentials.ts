@@ -10,7 +10,6 @@ import {
   type WebRuntimeCredentialSource
 } from '../security/web-runtime-credential-source'
 import type { StoredWebRuntimeEnvironment } from '../../pairing/web-runtime-environment'
-import { workbenchHostCredentialFor } from '../../pairing/web-workbench-host'
 
 let keyStore: WebDeviceKeyStore | null = null
 const sources = new Map<string, WebRuntimeCredentialSource>()
@@ -23,8 +22,8 @@ export function webRuntimeCredentialFor(
     forgetPairing: () => void
   }
 ): WebRuntimeCredentialSource {
-  if (environment.workbenchHostKey || window.orcaWorkbenchHost) {
-    return workbenchHostCredentialFor(environment, callbacks.forgetPairing)
+  if (environment.workbenchHostKey) {
+    throw new Error('This pairing requires the retired single-host workbench bridge.')
   }
   const endpoint =
     environment.endpoints.find((entry) => entry.id === environment.preferredEndpointId) ??

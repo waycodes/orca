@@ -1,18 +1,13 @@
 import type { PreloadApi } from '../../../../../preload/api-types'
+import { waitForPromiseWithSignal } from '../../../../../shared/concurrency/abort-signal-reason'
 import { enqueueRuntimeSubscription } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-subscription-queue'
 import { isTimedPRRead } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-call-queue'
 import type { WebRuntimeSubscriptionRegistration } from './web-runtime-crew-subscription'
+import { resolveWebRuntimeRoute } from '../../runtime/client/web-runtime-calls'
 import {
-  assertEnvironmentPairing,
-  pinnedWebSubscriptionOptions
-} from '../../runtime/client/web-runtime-calls'
-import {
-  resolveEnvironment,
-  getClientForEnvironment,
   manuallyDisconnectedEnvironmentIds,
   manuallyDisconnectedResponse,
-  runtimeCallQueuePool,
-  updateEnvironmentFromResponse
+  runtimeCallQueuePool
 } from '../../runtime/client/web-runtime-session'
 
 export function createWebRuntimeEnvironmentSubscriber(
@@ -30,9 +25,6 @@ export function createWebRuntimeEnvironmentSubscriber(
     },
     callbacks
   ) => {
-    const environment = resolveEnvironment(selector)
-    assertEnvironmentPairing(selector, expectedEnvironmentPairingRevision)
-    const client = getClientForEnvironment(environment)
     const controller = new AbortController()
     if (subscriptionId) {
       if (pendingSubscriptions.has(subscriptionId)) {
@@ -40,18 +32,30 @@ export function createWebRuntimeEnvironmentSubscriber(
       }
       pendingSubscriptions.set(subscriptionId, { controller })
     }
-    let subscription
     try {
-      subscription = await enqueueRuntimeSubscription(
+      const route = await waitForPromiseWithSignal(
+        resolveWebRuntimeRoute(selector, expectedEnvironmentPairingRevision),
+        controller.signal
+      )
+      const { environment } = route
+      const assertConnected = (): void => {
+        route.assertCurrent()
+        if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
+          throw new Error('runtime_manually_disconnected')
+        }
+      }
+      const subscription = await enqueueRuntimeSubscription(
         runtimeCallQueuePool,
         environment.id,
         method,
         params,
-        (complete) => {
-          assertEnvironmentPairing(selector, expectedEnvironmentPairingRevision)
-          if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
-            throw new Error('runtime_manually_disconnected')
-          }
+        async (complete) => {
+          assertConnected()
+          const client = await waitForPromiseWithSignal(
+            Promise.resolve(route.client()),
+            controller.signal
+          )
+          assertConnected()
           return client.subscribe(
             method,
             params,
@@ -68,7 +72,7 @@ export function createWebRuntimeEnvironmentSubscriber(
               onResponse: (response) => {
                 complete()
                 try {
-                  assertEnvironmentPairing(selector, expectedEnvironmentPairingRevision)
+                  route.assertCurrent()
                 } catch (error) {
                   callbacks.onError?.({
                     code: 'runtime_environment_changed',
@@ -81,35 +85,34 @@ export function createWebRuntimeEnvironmentSubscriber(
                 const result = manuallyDisconnectedEnvironmentIds.has(environment.id)
                   ? manuallyDisconnectedResponse(environment)
                   : response
-                updateEnvironmentFromResponse(environment, result)
+                route.acceptResponse(result)
                 callbacks.onResponse(result)
               }
             },
             {
               timeoutMs,
               signal: controller.signal,
-              ...pinnedWebSubscriptionOptions(
-                selector,
-                expectedEnvironmentPairingRevision,
-                expectedEnvironmentRuntimeId
-              )
+              expectedEnvironmentRuntimeId,
+              beforeSend: assertConnected
             }
           )
         },
         (handle) => handle.unsubscribe(),
         controller.signal
       )
+      try {
+        assertConnected()
+      } catch (error) {
+        subscription.unsubscribe()
+        throw error
+      }
+      return isTimedPRRead(method, params)
+        ? { ...subscription, unsubscribe: () => controller.abort() }
+        : subscription
     } finally {
       if (subscriptionId && pendingSubscriptions.get(subscriptionId)?.controller === controller) {
         pendingSubscriptions.delete(subscriptionId)
       }
     }
-    if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
-      subscription.unsubscribe()
-      throw new Error('runtime_manually_disconnected')
-    }
-    return isTimedPRRead(method, params)
-      ? { ...subscription, unsubscribe: () => controller.abort() }
-      : subscription
   }
 }

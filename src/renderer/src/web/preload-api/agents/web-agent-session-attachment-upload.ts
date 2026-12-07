@@ -12,7 +12,6 @@ import {
 import { encodeBase64Bytes } from '@/lib/base64-bytes'
 import { readBrowserAttachmentFile } from '@/lib/files/drop/browser-attachment-files'
 import { callEnvironmentEnvelope } from '../../runtime/client/web-runtime-calls'
-import { resolveEnvironment } from '../../runtime/client/web-runtime-session'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 
 const ATTACHMENT_CALL_TIMEOUT_MS = 30_000
@@ -24,19 +23,13 @@ async function callPinned<TResult>(
   method: string,
   params: unknown
 ): Promise<TResult> {
-  const environment = resolveEnvironment(target.environmentId)
-  if (
-    target.expectedEnvironmentPairingRevision !== undefined &&
-    (environment.pairingRevision ?? environment.createdAt) !==
-      target.expectedEnvironmentPairingRevision
-  ) {
-    throw new Error(SERVER_CHANGED)
-  }
   const response = await callEnvironmentEnvelope<TResult>(
-    environment.id,
+    target.environmentId,
     method,
     params,
-    ATTACHMENT_CALL_TIMEOUT_MS
+    ATTACHMENT_CALL_TIMEOUT_MS,
+    target.expectedEnvironmentPairingRevision,
+    target.expectedEnvironmentRuntimeId
   )
   // A failure may come from this side and name no server process; a success always names one.
   const runtimeId = response._meta?.runtimeId ?? null

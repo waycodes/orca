@@ -6,7 +6,6 @@ import { desktopChatCreationHistory } from '../../../runtime/client/navigation/d
 import { ipcMain } from 'electron'
 import {
   addEnvironmentFromPairingCode,
-  listEnvironments,
   resolveEnvironment
 } from '../../../../shared/remote-runtime/host-store/runtime-environment-store'
 import {
@@ -33,7 +32,7 @@ import { callRuntimeEnvironment } from '../requests/runtime-environment-transpor
 import { rendererOrchestrationEnvelope } from '../connections/runtime-environment-shared-control-envelope'
 import { getRuntimeEnvironmentStatus } from '../status/runtime-environment-status-probe'
 import { noteRuntimeEnvironmentConnectRequested } from '../pairing/runtime-environment-pairing-refusal-registry'
-import { publicRuntimeEnvironmentWithHostKey } from '../catalog/runtime-environment-host-key'
+import { listDesktopRuntimeEnvironments } from '../catalog/desktop-runtime-environment-catalog'
 import { withWslOrcadAccountEnv } from '../../../wsl/orcad/wsl-orcad-account-env'
 import { clearSshCredentialDeclinedForEnvironment } from '../../../ssh/authentication/ssh-credential-decline'
 import {
@@ -45,10 +44,7 @@ import {
   observeWslOrcadHostResponse,
   wslOrcadHostSupports
 } from '../../../wsl/orcad/wsl-orcad-host-environments'
-import {
-  assertWslHostReachable,
-  isGatedOffWslHost
-} from '../../../wsl/host-lifecycle/wsl-host-gate'
+import { assertWslHostReachable } from '../../../wsl/host-lifecycle/wsl-host-gate'
 import {
   isHostSpawnFencedForWslMoveUndo,
   wslMoveUndoSpawnFencedResponse
@@ -66,11 +62,9 @@ export function registerRuntimeEnvironmentConnectivityHandlers({
     getRuntimeEnvironmentStatusSnapshots()
   )
   ipcMain.handle('runtimeEnvironments:list', async () => {
-    const environments = (await listEnvironments(getUserDataPath())).filter(
-      (environment) => !isGatedOffWslHost(environment)
-    )
+    const environments = await listDesktopRuntimeEnvironments(getUserDataPath())
     await readSettingsWithRuntimeEnvironmentPreference(store, getUserDataPath())
-    return environments.map(publicRuntimeEnvironmentWithHostKey)
+    return environments
   })
   ipcMain.handle(
     'runtimeEnvironments:addFromPairingCode',

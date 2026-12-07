@@ -65,7 +65,7 @@ export function advanceRuntimeEnvironmentCapabilityIncarnation(environmentId: st
 }
 
 export function getRuntimeEnvironmentCapabilityIncarnation(environmentId: string): number {
-  return stateFor(environmentId).epoch
+  return evidenceByEnvironment.get(environmentId)?.epoch ?? 0
 }
 
 export function applyRuntimeEnvironmentCapabilityVerdict(args: {

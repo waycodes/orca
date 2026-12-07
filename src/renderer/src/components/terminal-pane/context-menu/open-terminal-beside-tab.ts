@@ -23,7 +23,9 @@ export function openTerminalBesideTab(terminalTabId: string): boolean {
     return true
   }
   // Why always: Activity can show this pane behind its own view even when its workspace is active.
-  if (activateAndRevealWorkspace(tab.worktreeId) === false) {
+  if (
+    activateAndRevealWorkspace(tab.worktreeId, { executionHostId: tab.executionHostId }) === false
+  ) {
     return false
   }
   void useAppStore.getState().openNewTerminalTabInActiveWorkspace(tab.groupId)

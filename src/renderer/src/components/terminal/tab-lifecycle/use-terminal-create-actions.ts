@@ -17,6 +17,8 @@ import type { TabCreateEntryArgs } from '../../tab-bar/create-entry/tab-create-e
 import { translate } from '@/i18n/i18n'
 import { getActiveWorktreeRuntimeEnvironmentId } from '../workbench/terminal-workspace-model'
 import { getActiveWorkspaceExecutionHostId } from '@/lib/workspace/ownership/active-workspace-host'
+import { runtimeTargetForWorkspaceOwner } from '@/lib/workspace/ownership/resolve-owner'
+import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
 import type { TerminalColdActivationController } from '../workspace-mounting/terminal-cold-activation'
 import type { TabSplitDirection } from '@/store/slices/tabs/tabs-slice-contract'
 
@@ -35,10 +37,15 @@ export function useTerminalCreateActions(controller: TerminalColdActivationContr
       if (!activeWorktreeId) {
         return
       }
+      const state = useAppStore.getState()
+      const target = runtimeTargetForWorkspaceOwner(state, { workspaceId: activeWorktreeId })
+      if (!target) {
+        return
+      }
       const targetGroupId =
-        useAppStore.getState().activeGroupIdByWorktree[activeWorktreeId] ??
-        useAppStore.getState().groupsByWorktree[activeWorktreeId]?.[0]?.id
-      const runtimeEnvironmentId = getActiveWorktreeRuntimeEnvironmentId(activeWorktreeId)
+        state.activeGroupIdByWorktree[activeWorktreeId] ??
+        state.groupsByWorktree[activeWorktreeId]?.[0]?.id
+      const runtimeEnvironmentId = runtimeTargetEnvironmentId(target)
       if (isWebRuntimeSessionActive(runtimeEnvironmentId)) {
         void createWebRuntimeSessionTerminal(
           {
@@ -59,10 +66,7 @@ export function useTerminalCreateActions(controller: TerminalColdActivationContr
       const tabId = createBrowserUuid()
       createTab(activeWorktreeId, undefined, shellOverride, {
         id: tabId,
-        selectedWorkspaceHostId: getActiveWorkspaceExecutionHostId(
-          useAppStore.getState(),
-          activeWorktreeId
-        )
+        selectedWorkspaceHostId: getActiveWorkspaceExecutionHostId(state, activeWorktreeId)
       })
       setActiveTabType('terminal', activeWorktreeId)
       persistAgentLaunchTabOrder(activeWorktreeId, tabId)

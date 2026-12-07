@@ -139,7 +139,11 @@ export function resolveOwnerOrLocal(
   ref: WorkspaceOwnerRef
 ): ExecutionHostOwnerMatch<HostAuthority> {
   const match = resolveOwner(state, ref)
-  if (match.kind !== 'missing' || namedHostForOwnerRef(state, ref)) {
+  if (
+    match.kind !== 'missing' ||
+    namedHostForOwnerRef(state, ref) ||
+    globalThis.window?.orcaWorkbenchCatalog
+  ) {
     return match
   }
   const scope = parseWorkspaceKey(ref.workspaceId)

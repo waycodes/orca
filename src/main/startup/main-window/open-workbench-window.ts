@@ -18,9 +18,10 @@ import { getWindowCloseInFlight } from '../../window/renderer-relays/native-unlo
 import { requestRendererReply } from '../../window/renderer-relays/renderer-reply-request'
 import { desktopRendererHtmlPath } from '../../window/desktop-bundle-paths'
 import { isRendererDocumentNavigation } from '../../window/security/renderer-document-navigation'
+import { committedWorkbenchDocument } from '../../window/workbench-window-document'
 import {
   createWorkbenchClientWindow,
-  getWorkbenchClientTarget
+  isWorkbenchClientWindow
 } from '../../window/workbench-client-window'
 import { mainProcessState as state } from '../main-process-state'
 import { quitTeardownStartGate } from '../quit/quit-teardown-start-gate'
@@ -41,11 +42,15 @@ async function getInvokingSelection(
   owner: BrowserWindow
 ): Promise<WorkbenchWindowSelection> {
   const sender = source.webContents
-  const client = getWorkbenchClientTarget(source)
+  const client = isWorkbenchClientWindow(source)
   if (!client && (source !== owner || getTrustedUIRendererWebContents() !== sender)) {
     throw new Error('Workbench host unavailable')
   }
   const frame = sender.mainFrame
+  const clientDocument = client ? committedWorkbenchDocument(sender) : undefined
+  if (client && !clientDocument) {
+    throw new Error('Workbench selection unavailable')
+  }
   const page = client ? WEB_CLIENT_INDEX_FILENAME : 'index.html'
   const devUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
   const expected = devUrl ? new URL(page, devUrl) : pathToFileURL(desktopRendererHtmlPath(page))
@@ -71,16 +76,11 @@ async function getInvokingSelection(
       timeoutError: 'Desktop selection timed out',
       acceptReply: (event) =>
         event.senderFrame === sender.mainFrame &&
+        (!client || clientDocument === committedWorkbenchDocument(sender)) &&
         document.isCurrent() &&
         isExpectedDocument(event.senderFrame.url)
     }
   )
-  if (client) {
-    const workspace = workbenchWindowSelectionSchema
-      .pick({ initialWorkspace: true })
-      .parse(selection ?? {})
-    return { ...workspace, environmentId: client.environmentId }
-  }
   return workbenchWindowSelectionSchema.parse(selection)
 }
 

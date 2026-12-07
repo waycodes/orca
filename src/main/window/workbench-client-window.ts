@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { WEB_CLIENT_INDEX_FILENAME } from '../../shared/web-client/bundled-web-client-root'
-import { WORKBENCH_PAIRED_HOST_ARGUMENT } from '../../shared/app-lifecycle/windows/workbench-host-bridge'
 import { translateMain } from '../i18n/main-i18n'
 import type { OrcaRuntimeRpcServer } from '../runtime/rpc/server/runtime-rpc'
 import {
@@ -15,15 +14,11 @@ import { MIN_WIDTH, MIN_HEIGHT } from './main-window/main-window-visual-lifecycl
 import { installPrivilegedWindowNavigationPolicy } from './security/privileged-window-navigation'
 import { resolveMainBundleDir } from '../worker-threads/worker-thread-entry-path'
 
-const clients = new Map<BrowserWindow, { environmentId: string | null }>()
+const clients = new Set<BrowserWindow>()
 let retainedHost: BrowserWindow | null = null
 
 export function getWorkbenchClientWindows(): BrowserWindow[] {
-  return [...clients.keys()]
-}
-
-export function getWorkbenchClientTarget(window: BrowserWindow) {
-  return clients.get(window)
+  return [...clients]
 }
 
 export function isWorkbenchClientWindow(window: BaseWindow): boolean {
@@ -88,11 +83,12 @@ export async function createWorkbenchClientWindow(
   environmentId: string | null = null,
   initialWorkspace?: { worktreeId: string; repoId: string }
 ): Promise<BrowserWindow> {
-  const access = environmentId
-    ? await (
-        await import('./workbench-paired-window-access')
-      ).createPairedWindowAccess(environmentId)
-    : localWindowAccess(rpc)
+  const { installWorkbenchWindowCatalog, requireWorkbenchEnvironment } =
+    await import('./workbench-window-catalog')
+  if (environmentId !== null) {
+    await requireWorkbenchEnvironment(environmentId)
+  }
+  const access = localWindowAccess(rpc)
   let window: BrowserWindow | undefined
   try {
     window = new BrowserWindow({
@@ -109,12 +105,11 @@ export async function createWorkbenchClientWindow(
         nodeIntegration: false,
         webviewTag: false,
         partition: `orca-workbench-${randomUUID()}`,
-        preload: join(resolveMainBundleDir(__dirname), 'workbench-host-preload.js'),
-        additionalArguments: 'install' in access ? [WORKBENCH_PAIRED_HOST_ARGUMENT] : []
+        preload: join(resolveMainBundleDir(__dirname), 'workbench-host-preload.js')
       }
     })
     const client = window
-    clients.set(client, { environmentId })
+    clients.add(client)
     client.once('closed', () => {
       clients.delete(client)
       access.dispose()
@@ -156,15 +151,15 @@ export async function createWorkbenchClientWindow(
         ? new URL(WEB_CLIENT_INDEX_FILENAME, process.env.ELECTRON_RENDERER_URL)
         : pathToFileURL(desktopRendererHtmlPath(WEB_CLIENT_INDEX_FILENAME))
     url.searchParams.set('nativeWindow', '1')
+    if (environmentId !== null) {
+      url.searchParams.set('initialEnvironmentId', environmentId)
+    }
     if (initialWorkspace) {
       url.searchParams.set('worktreeId', initialWorkspace.worktreeId)
       url.searchParams.set('repoId', initialWorkspace.repoId)
     }
-    if ('install' in access) {
-      access.install(client, url)
-    } else {
-      url.hash = new URLSearchParams({ pairing: access.pairingUrl }).toString()
-    }
+    installWorkbenchWindowCatalog(client, url)
+    url.hash = new URLSearchParams({ pairing: access.pairingUrl }).toString()
     await client.loadURL(url.href)
     return client
   } catch {

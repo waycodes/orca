@@ -116,6 +116,11 @@ export async function resolveRuntimeWorktreeByPath(
   useDetectedWorktreeCache = true,
   expectedEnvironmentId = requireActiveEnvironment().id
 ): Promise<Worktree> {
+  // A path on its own cannot name a host in the desktop catalog; workspace callers use files.* on the owner.
+  const catalog = globalThis.window?.orcaWorkbenchCatalog
+  if (catalog && (await catalog.list()).length > 0) {
+    throw new Error('A workspace host is required to open this path in a workbench window.')
+  }
   // Why: hidden-but-open worktrees must still resolve, but `worktree.list` is sidebar-visible only — resolve via detected rows.
   const worktrees = await listAllRuntimeDetectedWorktrees(
     callResult,

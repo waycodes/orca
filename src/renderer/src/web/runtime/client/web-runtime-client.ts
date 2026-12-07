@@ -33,6 +33,7 @@ export class WebRuntimeClient {
   readonly statusOwner?: RuntimeHostStatusOwner
 
   private readonly credential: WebRuntimeCredentialSource | undefined
+  private readonly assertCurrent?: () => void
 
   constructor(
     private readonly connection: PairedRuntimeConnection,
@@ -51,6 +52,7 @@ export class WebRuntimeClient {
     } = {}
   ) {
     this.credential = options.credential
+    this.assertCurrent = options.assertCurrent
     this.transport = new WebRuntimeConnectionTransport(
       connection,
       {
@@ -148,7 +150,8 @@ export class WebRuntimeClient {
     return subscribeDedicatedWebRuntime({
       createClient: () =>
         new WebRuntimeClient(this.connection, {
-          credential: this.credential
+          credential: this.credential,
+          assertCurrent: this.assertCurrent
         }),
       children: this.childClients,
       subscribe: (client, wrapped) =>
@@ -285,7 +288,7 @@ export class WebRuntimeClient {
     this.transport.setState(state)
   }
 
-  private waitForConnected(timeoutMs?: number, signal?: AbortSignal): Promise<void> {
+  waitForConnected(timeoutMs?: number, signal?: AbortSignal): Promise<void> {
     return this.transport.waitForConnected(timeoutMs, signal)
   }
 

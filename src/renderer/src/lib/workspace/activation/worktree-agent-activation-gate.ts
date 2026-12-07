@@ -282,6 +282,10 @@ export function gateWorktreeAgentActivation(
   worktreeId: string,
   resumeOptions?: ResumeSleepingAgentSessionsOptions
 ): Promise<WorktreeAgentActivationOutcome> {
+  // This window has no native PTYs to adopt; the selected runtime publishes its own session surfaces.
+  if (globalThis.window?.orcaWorkbenchCatalog) {
+    return Promise.resolve('blocked')
+  }
   const existing = inFlightByWorktreeId.get(worktreeId)
   if (existing) {
     return existing

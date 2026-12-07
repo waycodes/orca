@@ -19,6 +19,8 @@ import {
 type TabEntryAbsolutePathOwnerState = Pick<
   ReturnType<typeof useAppStore.getState>,
   | 'settings'
+  | 'activeWorktreeId'
+  | 'activeWorkspaceExecutionHostId'
   | 'repos'
   | 'worktreesByRepo'
   | 'detectedWorktreesByRepo'
@@ -100,6 +102,8 @@ export function createTabEntryAllowAbsolutePathsSelector(
     }
     if (
       previousSlices?.settings === state.settings &&
+      previousSlices.activeWorktreeId === state.activeWorktreeId &&
+      previousSlices.activeWorkspaceExecutionHostId === state.activeWorkspaceExecutionHostId &&
       previousSlices.repos === state.repos &&
       selectWorktreesByRepo(previousSlices) === selectWorktreesByRepo(state) &&
       selectDetectedWorktreesByRepo(previousSlices) === selectDetectedWorktreesByRepo(state) &&
@@ -118,6 +122,8 @@ export function createTabEntryAllowAbsolutePathsSelector(
     }
     previousSlices = {
       settings: state.settings,
+      activeWorktreeId: state.activeWorktreeId,
+      activeWorkspaceExecutionHostId: state.activeWorkspaceExecutionHostId,
       repos: state.repos,
       worktreesByRepo: selectWorktreesByRepo(state),
       detectedWorktreesByRepo: selectDetectedWorktreesByRepo(state),

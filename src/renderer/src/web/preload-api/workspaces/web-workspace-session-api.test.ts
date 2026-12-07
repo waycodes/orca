@@ -48,6 +48,20 @@ it.each([
   }
 )
 
+it('restores a remote launch selection to its own host partition even when the window pairs locally', async () => {
+  const params = new URLSearchParams({
+    nativeWindow: '1',
+    initialEnvironmentId: 'saved-peer',
+    worktreeId: 'folder:notes'
+  })
+  window.history.replaceState(null, '', `/web-index.html?${params}#pairing=local-offer`)
+  clearPairingInputFromAddressBar()
+  importNativeWindowWorkspace('web-local')
+  const api = createWebWorkspaceSessionApi().session!
+  expect((await api.get()).activeWorkspaceExecutionHostId).toBe('runtime:saved-peer')
+  expect(await api.listHostIds()).toEqual(['local', 'runtime:saved-peer'])
+})
+
 it('restores this native window’s workspace and owner across reload without replaying a PTY', async () => {
   window.history.replaceState(null, '', '/web-index.html?nativeWindow=1')
   writeStoredRuntimeEnvironment(localStorage)

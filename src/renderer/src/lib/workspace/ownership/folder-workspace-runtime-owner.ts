@@ -9,10 +9,7 @@ import {
 
 import type { FolderWorkspace } from '../../../../../shared/folder-workspaces/folder-workspace-types'
 import type { ProjectGroup } from '../../../../../shared/project/groups/project-group-types'
-import {
-  folderWorkspaceKey,
-  parseWorkspaceKey
-} from '../../../../../shared/workspace/identity/workspace-scope'
+import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import {
   findIndexedFolderWorkspaceOwner,
   findIndexedProjectGroupOwner
@@ -51,17 +48,6 @@ function getPreferredFolderExecutionHostId(
   }
   return state.activeWorktreeId === folderWorkspaceKey(folderWorkspaceId)
     ? (state.activeWorkspaceExecutionHostId ?? undefined)
-    : undefined
-}
-
-/** A folder id repeats across hosts, so a host-less read takes the copy the user selected; a git id names one host. */
-export function getSelectedFolderTwinHostId(
-  state: FolderSelectionState,
-  workspaceId: string | null | undefined
-): ExecutionHostId | undefined {
-  const scope = workspaceId ? parseWorkspaceKey(workspaceId) : null
-  return scope?.type === 'folder'
-    ? getPreferredFolderExecutionHostId(state, scope.folderWorkspaceId)
     : undefined
 }
 

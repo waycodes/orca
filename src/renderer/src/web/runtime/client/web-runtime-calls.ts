@@ -3,7 +3,6 @@ import {
   unwrapRuntimeRpcResult
 } from '../../../runtime/rpc/calls/runtime-rpc-result'
 import type { PreloadApi } from '../../../../../preload/api-types'
-import type { WebRuntimeSubscribeOptions } from './web-runtime-subscription-contract'
 import {
   parseExecutionHostId,
   toRuntimeExecutionHostId
@@ -24,6 +23,7 @@ import {
   updateEnvironmentFromResponse
 } from './web-runtime-session'
 import { RUNTIME_CONNECTION_CHANGED_MESSAGE } from './web-runtime-request-registry'
+import { workbenchCatalogForSelector } from './web-workbench-runtime-catalog'
 
 export type WebRuntimeResultCaller = <TResult>(
   method: string,
@@ -75,6 +75,39 @@ export function assertEnvironmentPairing(selector: string, expectedRevision?: nu
     throw new RuntimeConnectionChangedBeforeSendError(
       'The paired Orca server changed while the request was in progress.'
     )
+  }
+}
+
+/** Bind queued calls and streams to the host selected at admission, even when it is later re-paired. */
+export async function resolveWebRuntimeRoute(selector: string, expectedRevision?: number) {
+  const catalog = workbenchCatalogForSelector(selector)
+  if (catalog) {
+    const host = await catalog.resolve(selector)
+    const assertCurrent = () => host.assertCurrent(expectedRevision)
+    assertCurrent()
+    return {
+      environment: host.environment,
+      assertCurrent,
+      client: async (pinToRuntime?: string, timeoutMs?: number) => {
+        const client = await host.client()
+        if (pinToRuntime !== undefined) {
+          // Probe the authenticated socket's epoch, not its pre-connect epoch.
+          await client.waitForConnected(timeoutMs)
+        }
+        return client
+      },
+      acceptResponse: assertCurrent
+    }
+  }
+  const environment = resolveEnvironment(selector)
+  const assertCurrent = () => assertEnvironmentPairing(selector, expectedRevision)
+  assertCurrent()
+  return {
+    environment,
+    assertCurrent,
+    client: () => getClientForEnvironment(environment),
+    acceptResponse: (response: RuntimeRpcResponse<unknown>) =>
+      updateEnvironmentFromResponse(environment, response)
   }
 }
 
@@ -147,22 +180,24 @@ export async function callEnvironmentEnvelope<TResult = unknown>(
   expectedEnvironmentRuntimeId?: string,
   forceStatusProbe?: true
 ): Promise<RuntimeRpcResponse<TResult>> {
-  const environment = resolveEnvironment(selector)
-  const assertPairing = () => assertEnvironmentPairing(selector, expectedEnvironmentPairingRevision)
-  assertPairing()
+  const route = await resolveWebRuntimeRoute(selector, expectedEnvironmentPairingRevision)
+  const environment = route.environment
   if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
     return manuallyDisconnectedResponse(environment)
   }
   const response = await runtimeCallQueuePool.enqueue(
     environment.id,
     method,
-    () => {
-      assertPairing()
+    async () => {
+      route.assertCurrent()
       if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
-        return Promise.resolve(manuallyDisconnectedResponse(environment))
+        return manuallyDisconnectedResponse(environment)
       }
       return callPinnedToRuntime(
-        getClientForEnvironment(environment),
+        await route.client(
+          method === 'status.get' ? undefined : expectedEnvironmentRuntimeId,
+          timeoutMs
+        ),
         method,
         params,
         timeoutMs,
@@ -177,7 +212,7 @@ export async function callEnvironmentEnvelope<TResult = unknown>(
   if (manuallyDisconnectedEnvironmentIds.has(environment.id)) {
     return manuallyDisconnectedResponse(environment)
   }
-  updateEnvironmentFromResponse(environment, response)
+  route.acceptResponse(response)
   return response as RuntimeRpcResponse<TResult>
 }
 
@@ -225,24 +260,6 @@ export async function getRemoteRuntimeStatus(): Promise<RuntimeStatus> {
   return callRuntimeResult<RuntimeStatus>('status.get', undefined, 15_000)
 }
 
-export function pinnedWebSubscriptionOptions(
-  selector: string,
-  expectedRevision?: number,
-  expectedRuntimeId?: string
-): Pick<WebRuntimeSubscribeOptions, 'expectedEnvironmentRuntimeId' | 'beforeSend'> {
-  return expectedRuntimeId === undefined
-    ? {}
-    : {
-        expectedEnvironmentRuntimeId: expectedRuntimeId,
-        beforeSend: () => {
-          assertEnvironmentPairing(selector, expectedRevision)
-          if (manuallyDisconnectedEnvironmentIds.has(resolveEnvironment(selector).id)) {
-            throw new Error('runtime_manually_disconnected')
-          }
-        }
-      }
-}
-
 export const callWebRuntimeEnvironment: PreloadApi['runtimeEnvironments']['call'] = ({
   selector,
   method,
@@ -260,20 +277,32 @@ export const callWebRuntimeEnvironment: PreloadApi['runtimeEnvironments']['call'
     expectedEnvironmentRuntimeId
   )
 
-export const getWebRuntimeStatus: PreloadApi['runtimeEnvironments']['getStatus'] = ({
+export const getWebRuntimeStatus: PreloadApi['runtimeEnvironments']['getStatus'] = async ({
   selector,
   timeoutMs,
   observeOnly,
   force
-}) =>
-  observeOnly
-    ? observeWebRuntimeStatus(selector, timeoutMs, force)
-    : callEnvironmentEnvelope<RuntimeStatus>(
-        selector,
-        'status.get',
-        undefined,
-        timeoutMs,
-        undefined,
-        undefined,
-        force
-      )
+}) => {
+  if (!observeOnly) {
+    return callEnvironmentEnvelope<RuntimeStatus>(
+      selector,
+      'status.get',
+      undefined,
+      timeoutMs,
+      undefined,
+      undefined,
+      force
+    )
+  }
+  const catalog = workbenchCatalogForSelector(selector)
+  if (!catalog) {
+    return observeWebRuntimeStatus(selector, timeoutMs, force)
+  }
+  const host = await catalog.resolve(selector)
+  if (manuallyDisconnectedEnvironmentIds.has(selector)) {
+    return manuallyDisconnectedResponse(host.environment)
+  }
+  const status = await host.observe(timeoutMs, force)
+  host.assertCurrent()
+  return status
+}

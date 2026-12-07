@@ -32,7 +32,10 @@ export function getRuntimeTargetForWorktreeOwner(
     return target
   }
   // Missing unstamped workspace rows retain app-local routing; tabs/drops explicitly stamp server owners when present.
-  return resolveOwner(state, { workspaceId: worktreeId }).kind === 'missing' ? LOCAL_TARGET : null
+  return !globalThis.window?.orcaWorkbenchCatalog &&
+    resolveOwner(state, { workspaceId: worktreeId }).kind === 'missing'
+    ? LOCAL_TARGET
+    : null
 }
 
 /** Prefer the tab’s stamped owner (null means this app), then workspace owner; focused server can change after opening. */

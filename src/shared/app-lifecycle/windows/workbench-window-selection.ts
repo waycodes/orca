@@ -14,5 +14,4 @@ export const workbenchWindowSelectionSchema = lazyZodSchema(() =>
 
 export type WorkbenchWindowWorkspace = z.infer<typeof workbenchWindowWorkspaceSchema>
 export type WorkbenchWindowSelection = z.infer<typeof workbenchWindowSelectionSchema>
-/** A secondary only reports its workspace; main already owns its runtime binding. */
 export type ReadWorkbenchWindowSelection = () => Partial<WorkbenchWindowSelection> | undefined

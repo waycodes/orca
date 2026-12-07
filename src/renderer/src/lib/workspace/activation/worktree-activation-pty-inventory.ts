@@ -50,6 +50,11 @@ export function resolveActivationPtyListScope(
   return { connectionId: host.kind === 'ssh' ? host.targetId : null }
 }
 
+export const canInspectAgentActivationInventory = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.api?.runtime?.call === 'function' &&
+  typeof window.api?.pty?.listSessions === 'function'
+
 /** An unavailable execution host cannot be replaced with the client's diagnostic inventory. */
 export async function listActivationPtySessions(
   state: WorktreeOperationRouteState,

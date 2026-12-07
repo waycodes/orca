@@ -15,6 +15,8 @@ import {
 import { buildDuplicatedBrowserTabOptions } from '@/lib/browser/workspace/duplicate-browser-tab-options'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { getActiveWorkspaceExecutionHostId } from '@/lib/workspace/ownership/active-workspace-host'
+import { runtimeTargetForWorkspaceOwner } from '@/lib/workspace/ownership/resolve-owner'
+import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
 import { browserWorkspaceHasRemoteOwner } from '@/runtime/browser/ownership/remote-browser-tab-ownership'
 import { getClientCreationActionPolicy } from '@/lib/workspace/creation/surface-policy/client-creation-action-policy'
 import { useTranslate } from '@/i18n/use-translate'
@@ -124,7 +126,11 @@ export function useTabGroupCreationCommands({
     newTerminalWithShell: (shellOverride: string) => {
       void (async () => {
         const state = useAppStore.getState()
-        const environmentId = runtimeEnvironmentIdOrLocalUnlessTwin(state, worktreeId)
+        const target = runtimeTargetForWorkspaceOwner(state, { workspaceId: worktreeId })
+        if (!target) {
+          return
+        }
+        const environmentId = runtimeTargetEnvironmentId(target)
         const selectedWorkspaceHostId = getActiveWorkspaceExecutionHostId(state, worktreeId)
         const outcome = await createWebRuntimeSessionTerminal(
           {

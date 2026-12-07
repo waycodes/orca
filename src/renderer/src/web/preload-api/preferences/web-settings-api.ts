@@ -18,7 +18,6 @@ import {
 
 import {
   requireActiveEnvironmentOrNull,
-  resolveEnvironment,
   webRuntimeState
 } from '../../runtime/client/web-runtime-session'
 import { noopUnsubscribe } from '../web-storage'
@@ -94,7 +93,7 @@ export function createWebSettingsApi(): Pick<Partial<PreloadApi>, 'agentAwake'> 
       setActiveRuntimeEnvironmentPreference: async ({ environmentId }) => {
         const requestedEnvironmentId = environmentId?.trim() || null
         const activeRuntimeEnvironmentId = requestedEnvironmentId
-          ? resolveEnvironment(requestedEnvironmentId).id
+          ? (await window.api.runtimeEnvironments.resolve({ selector: requestedEnvironmentId })).id
           : null
         const next = mergeSettings(getStoredSettings(), {
           activeRuntimeEnvironmentId

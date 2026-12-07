@@ -9,6 +9,14 @@ export const RUNTIME_MANUALLY_DISCONNECTED_MESSAGE = 'Runtime environment is man
 const manualDisconnectReasons = new Map<string, string>()
 /** Environment id → how many times the user has disconnected it; a later reconnect keeps it. */
 const manualDisconnects = new Map<string, number>()
+const listeners = new Set<(environmentId: string) => void>()
+
+export function onRuntimeEnvironmentManualDisconnectChanged(
+  listener: (environmentId: string) => void
+): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
 
 export function markRuntimeEnvironmentManuallyDisconnected(
   environmentId: string,
@@ -16,12 +24,19 @@ export function markRuntimeEnvironmentManuallyDisconnected(
 ): void {
   manualDisconnectReasons.set(environmentId, reason)
   manualDisconnects.set(environmentId, (manualDisconnects.get(environmentId) ?? 0) + 1)
+  for (const listener of listeners) {
+    listener(environmentId)
+  }
   // Disconnect must revoke the server's desktop browser access immediately.
   resetDesktopBrowserBridgeEnvironment(environmentId)
 }
 
 export function clearRuntimeEnvironmentManualDisconnect(environmentId: string): void {
-  manualDisconnectReasons.delete(environmentId)
+  if (manualDisconnectReasons.delete(environmentId)) {
+    for (const listener of listeners) {
+      listener(environmentId)
+    }
+  }
   requestDesktopBrowserBridgeReconcile()
 }
 

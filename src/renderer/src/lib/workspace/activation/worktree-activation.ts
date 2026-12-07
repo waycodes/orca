@@ -6,6 +6,7 @@ import { activateWebRuntimeSessionWorktree } from '@/runtime/web-session-tabs-sy
 import { isWebRuntimeSessionActive } from '@/runtime/web-session-tabs-sync/identity/web-runtime-session-environment'
 import { registerWorktreeActivation } from '@/lib/workspace/activation/worktree-activation-nav-registration'
 import { workspaceHasSleepingAgentSessions } from '@/lib/workspace/activation/worktree-agent-activation-gate'
+import { canInspectAgentActivationInventory } from './worktree-activation-pty-inventory'
 import { resumeSleepingAgentSessionsForWorktree } from '@/lib/agent-session/resume/resume-sleeping-agent-session'
 import { shouldAutoCreateInitialTerminal } from '@/lib/workspace/activation/initial-surface/initial-terminal'
 import {
@@ -27,6 +28,7 @@ import { applyWorktreeNavViewEntry } from '@/lib/workspace/activation/worktree-n
 import {
   activationProvidesInitialSurface,
   activationSeedsUserDefaultSurface,
+  qualifyWorkspaceActivation,
   type WorktreeActivationOptions
 } from './worktree-activation-surface-selection'
 import { gateAndReseedEmptyWorkspace } from './worktree-activation-gated-empty-reseed'
@@ -44,6 +46,7 @@ import {
   recordShownTabFocus
 } from './worktree-activation-visit'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
+import { selectUnambiguousWorktree } from '@/store/workspaces/selection/known-worktree-selection'
 
 import {
   workspaceActivationResult,
@@ -52,16 +55,13 @@ import {
   type WorkspaceRevealOptions
 } from '@/lib/workspace/activation/worktree-activation-outcome'
 
-const canInspectAgentActivationInventory = (): boolean =>
-  typeof window !== 'undefined' &&
-  typeof window.api?.runtime?.call === 'function' &&
-  typeof window.api?.pty?.listSessions === 'function'
-
 export function activateAndRevealFolderWorkspaceWithOutcome(
   folderWorkspaceId: string,
   opts?: FolderWorkspaceActivationOptions
 ): WorkspaceActivationOutcome {
   const state = useAppStore.getState()
+  const workspaceKey = folderWorkspaceKey(folderWorkspaceId)
+  opts = qualifyWorkspaceActivation(state, workspaceKey, opts)
   const folderWorkspaceOwner = findFolderWorkspaceOwner(
     state,
     folderWorkspaceId,
@@ -96,7 +96,6 @@ export function activateAndRevealFolderWorkspaceWithOutcome(
   const previousActive = readPreviousActive(state)
   state.setActiveFolderWorkspace(folderWorkspaceId, opts?.executionHostId)
 
-  const workspaceKey = folderWorkspaceKey(folderWorkspaceId)
   const providesInitialSurface = activationProvidesInitialSurface(opts)
   const seedUserDefaultSurface = activationSeedsUserDefaultSurface(opts)
   markVisited(state, workspaceKey, previousActive, opts?.executionHostId, opts?.navigationIntent)
@@ -163,7 +162,10 @@ export function activateAndRevealWorktreeWithOutcome(
     revealFloatingWorkspacePanel(state)
     return { opened: { primaryTabId: null } }
   }
-  const wt = state.getKnownWorktreeById(worktreeId, opts?.executionHostId)
+  opts = qualifyWorkspaceActivation(state, worktreeId, opts)
+  const wt = globalThis.window?.orcaWorkbenchCatalog
+    ? selectUnambiguousWorktree(state, worktreeId, opts?.executionHostId)
+    : state.getKnownWorktreeById(worktreeId, opts?.executionHostId)
   if (!wt || isWorktreeRetiredByRemoval(wt)) {
     return { refused: { reason: 'workspace-missing', failureNotified: false } }
   }

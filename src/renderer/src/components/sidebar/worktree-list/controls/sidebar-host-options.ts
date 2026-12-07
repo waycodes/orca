@@ -83,6 +83,7 @@ export function buildSidebarHostOptions(
     sshTargetLabels: ReadonlyMap<string, string>
     sshConnectionStates?: ReadonlyMap<string, SshConnectionState>
     settings: Pick<GlobalSettings, 'activeRuntimeEnvironmentId'> | null | undefined
+    workbenchLocalEnvironmentId?: string | null
     // Reuse live server status for compatibility and health without re-probing.
     runtimeStatusByEnvironmentId?: ReadonlyMap<string, RuntimeEnvironmentStatus>
     runtimeEnvironments?: readonly Pick<
@@ -122,6 +123,9 @@ export function buildSidebarHostOptions(
   const activeRuntimeHostId = args.settings?.activeRuntimeEnvironmentId?.trim()
     ? toRuntimeExecutionHostId(args.settings.activeRuntimeEnvironmentId.trim())
     : null
+  const localAlias = args.workbenchLocalEnvironmentId
+    ? toRuntimeExecutionHostId(args.workbenchLocalEnvironmentId)
+    : null
   return buildExecutionHostRegistry({
     repos: args.repos,
     settings: args.settings,
@@ -135,6 +139,7 @@ export function buildSidebarHostOptions(
     if (host.kind === 'local') {
       return {
         ...host,
+        ...(localAlias ? { aliasHostIds: [...(host.aliasHostIds ?? []), localAlias] } : {}),
         isDefaultLocalLabel: host.isDefaultLocalLabel,
         presence: 'local'
       }
@@ -159,6 +164,7 @@ export function buildSidebarHostOptions(
     const status = wsl ? args.wslHostStatuses?.[wsl.environmentId] : undefined
     return {
       ...host,
+      ...(host.id === localAlias ? { mergedIntoHostId: LOCAL_EXECUTION_HOST_ID } : {}),
       ...(wsl && args.wslHostServerFilesMissing === true
         ? {
             wslDistro: wsl.distro,

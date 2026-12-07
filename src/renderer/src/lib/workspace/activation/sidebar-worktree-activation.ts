@@ -44,7 +44,10 @@ export async function activateWorktreeFromSidebar(
     ...(executionHostId ? { executionHostId } : {})
   })
 
-  await resumeEphemeralVmWorkspace(worktreeId)
+  // The desktop owns this VM IPC; a paired renderer wakes its workspace through worktree.activate.
+  if (!globalThis.window?.orcaWorkbenchCatalog) {
+    await resumeEphemeralVmWorkspace(worktreeId)
+  }
 }
 
 /** Wakes the per-workspace VM behind a worktree, if it has one; host health reads Waking meanwhile. */

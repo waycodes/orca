@@ -3,7 +3,7 @@ import type {
   WorkbenchWindowWorkspace
 } from '../../../../../shared/app-lifecycle/windows/workbench-window-selection'
 import { getActiveSidebarWorkspaceId } from '../../../../../shared/workspace/identity/workspace-scope'
-import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
+import { getPairedWebClientEnvironmentId } from '@/app-shell/platform/paired-web-client-host'
 import {
   runtimeTargetForWorkspaceOwner,
   type WorkspaceOwnerRef
@@ -32,16 +32,11 @@ function getWorkbenchWindowWorkspace(
   return row ? { worktreeId: row.id, repoId: row.repoId } : undefined
 }
 
-export function getWorkbenchWindowSelection(
-  state: AppState
-): Partial<WorkbenchWindowSelection> | undefined {
+export function getWorkbenchWindowSelection(state: AppState): WorkbenchWindowSelection | undefined {
   if (!state.workspaceSessionReady) {
     return undefined
   }
   const ref = selectedWorkspaceRef(state)
-  if (isPairedWebClientWindow()) {
-    return { initialWorkspace: getWorkbenchWindowWorkspace(state, ref) }
-  }
   if (!ref) {
     return state.hydrationSucceeded ? { environmentId: null } : undefined
   }
@@ -49,8 +44,9 @@ export function getWorkbenchWindowSelection(
   if (!target) {
     return undefined
   }
+  const selectedId = runtimeTargetEnvironmentId(target)
   return {
-    environmentId: runtimeTargetEnvironmentId(target),
+    environmentId: selectedId === getPairedWebClientEnvironmentId(state) ? null : selectedId,
     initialWorkspace: getWorkbenchWindowWorkspace(state, ref)
   }
 }

@@ -21,6 +21,10 @@ import {
 import { translate } from '@/i18n/i18n'
 import { translateHostAccessLinkError } from '@/lib/remote-pairing/remote-pairing-copy'
 import {
+  getWebWorkbenchCatalog,
+  workbenchCatalogForSelector
+} from '../../runtime/client/web-workbench-runtime-catalog'
+import {
   callEnvironmentEnvelope,
   callWebRuntimeEnvironment,
   getWebRuntimeStatus
@@ -38,15 +42,21 @@ import {
   webRuntimeState
 } from '../../runtime/client/web-runtime-session'
 export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'] {
+  const catalog = getWebWorkbenchCatalog()
   return {
+    ...(catalog ? { onCatalogChanged: catalog.onChanged } : {}),
     onStatusChanged: subscribeWebRuntimeStatus,
-    getStatusSnapshots: async () => readWebRuntimeStatusSnapshots(),
+    getStatusSnapshots: async () => [
+      ...readWebRuntimeStatusSnapshots(),
+      ...(catalog?.snapshots() ?? [])
+    ],
     list: async () => {
       const environment = requireActiveEnvironmentOrNull()
-      return environment ? [redactStoredWebRuntimeEnvironment(environment)] : []
+      const local = environment ? [redactStoredWebRuntimeEnvironment(environment)] : []
+      return catalog ? [...local, ...(await catalog.list())] : local
     },
     addFromPairingCode: async ({ name, pairingCode }) => {
-      if (window.orcaWorkbenchHost) {
+      if (catalog) {
         throw new Error('This workbench window is paired through the desktop.')
       }
       const offer = parseWebPairingInput(pairingCode)
@@ -65,7 +75,7 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
       return { environment: redactStoredWebRuntimeEnvironment(webRuntimeState.activeEnvironment) }
     },
     verifyAndAddFromPairingCode: async ({ name, pairingCode, allowLoopback }) => {
-      if (window.orcaWorkbenchHost) {
+      if (catalog) {
         return {
           ok: false,
           kind: 'environment-save-failed',
@@ -192,9 +202,16 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
         'Re-pairing is not available in the browser. Pair this browser with the server again.'
       )
     }),
-    resolve: async ({ selector }) =>
-      redactStoredWebRuntimeEnvironment(resolveEnvironment(selector)),
+    resolve: async ({ selector }) => {
+      const remote = workbenchCatalogForSelector(selector)
+      return remote
+        ? structuredClone((await remote.resolve(selector)).environment)
+        : redactStoredWebRuntimeEnvironment(resolveEnvironment(selector))
+    },
     remove: async ({ selector }) => {
+      if (catalog) {
+        throw new Error('Manage this workbench window’s pairings through the desktop.')
+      }
       const environment = resolveEnvironment(selector)
       if (webRuntimeState.activeEnvironment?.id === environment.id) {
         removeActiveRuntimeEnvironment()
@@ -203,6 +220,13 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
       return { removed: redactStoredWebRuntimeEnvironment(environment) }
     },
     disconnect: async ({ selector }) => {
+      const remote = workbenchCatalogForSelector(selector)
+      if (remote) {
+        const host = await remote.resolve(selector)
+        remote.disconnect(host)
+        manuallyDisconnectedEnvironmentIds.add(selector)
+        return { disconnected: structuredClone(host.environment) }
+      }
       const environment = resolveEnvironment(selector)
       if (webRuntimeState.activeEnvironment?.id === environment.id) {
         manuallyDisconnectedEnvironmentIds.add(environment.id)
@@ -210,7 +234,22 @@ export function createRuntimeEnvironmentsApi(): PreloadApi['runtimeEnvironments'
       }
       return { disconnected: redactStoredWebRuntimeEnvironment(environment) }
     },
-    connect: ({ selector, timeoutMs }) => {
+    connect: async ({ selector, timeoutMs }) => {
+      const remote = workbenchCatalogForSelector(selector)
+      if (remote) {
+        const host = await remote.resolve(selector, true)
+        host.assertCurrent()
+        manuallyDisconnectedEnvironmentIds.delete(selector)
+        return callEnvironmentEnvelope<RuntimeStatus>(
+          selector,
+          'status.get',
+          undefined,
+          timeoutMs,
+          host.revision,
+          undefined,
+          true
+        )
+      }
       const environment = resolveEnvironment(selector)
       manuallyDisconnectedEnvironmentIds.delete(environment.id)
       closeActiveRuntimeClients()

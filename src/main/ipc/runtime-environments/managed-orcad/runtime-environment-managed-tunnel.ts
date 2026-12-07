@@ -1,4 +1,5 @@
 import { resolveEnvironment } from '../../../../shared/remote-runtime/host-store/runtime-environment-store'
+import { readDesktopRuntimeEnvironment } from '../catalog/desktop-runtime-environment-catalog'
 import {
   getOrcadSshDeployment,
   type KnownRuntimeEnvironment
@@ -54,6 +55,8 @@ import { prepareRecipeVm } from './runtime-environment-recipe-vm-wake'
  *  `background`: a poll, no use of an idle host. `wake`: the user's call, which may boot a WSL
  *  host Orca stopped idle (nothing else does). */
 export type ManagedRuntimeCallPreparation = {
+  /** Pin both registry reads to this exact saved ID and revision before using its credential. */
+  registeredPairingRevision?: number
   wslStart?: 'never'
   recipeVmHoldMs?: number
   background?: boolean
@@ -80,7 +83,12 @@ export async function prepareManagedRuntimeRequest(
   method?: string,
   signal?: AbortSignal
 ): Promise<PreparedManagedRuntimeRequest> {
-  const environment = await resolveEnvironment(userDataPath, selector)
+  const read = (id: string) =>
+    preparation?.registeredPairingRevision === undefined
+      ? resolveEnvironment(userDataPath, id)
+      : readDesktopRuntimeEnvironment(userDataPath, id, preparation.registeredPairingRevision)
+  const environment = await read(selector)
+  signal?.throwIfAborted()
   // Enforce the WSL gate for calls, subscriptions and status probes.
   assertWslHostReachable(environment)
   const vm = await prepareRecipeVm(
@@ -91,6 +99,7 @@ export async function prepareManagedRuntimeRequest(
     signal
   )
   const host = classifyRuntimeEnvironmentHost(environment)
+  signal?.throwIfAborted()
   switch (host.kind) {
     case 'wsl':
       await prepareWslHostForCall(
@@ -105,7 +114,7 @@ export async function prepareManagedRuntimeRequest(
       await prepareNetworkServerForCall(userDataPath, environment)
       break
   }
-  const prepared = await resolveEnvironment(userDataPath, environment.id)
+  const prepared = await read(environment.id)
   return {
     environment: prepared,
     before: environment,

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '@/store/index'
-import { getSelectedFolderTwinHostId } from '@/lib/workspace/ownership/folder-workspace-runtime-owner'
+import { getActiveWorkspaceExecutionHostId } from '@/lib/workspace/ownership/active-workspace-host'
 import {
   selectDetectedWorktreesByRepo,
   selectFolderWorkspaces,
@@ -80,11 +80,13 @@ export function getFileExplorerOperationOwnerFromState(
   return thisAppFolderOwner(state, worktreeId)
 }
 
-/** The file list's owner: host-less for a git id, the selected copy for a folder twin. */
+/** Keep the file listing on the selected copy of either a Git or a folder workspace. */
 export function useFileListOperationOwner(worktreeId: string | null): FileExplorerOperationOwner {
   const state = useAppStore(
     useShallow((s) => ({
       settings: s.settings,
+      runtimeEnvironments: s.runtimeEnvironments,
+      runtimeEnvironmentCatalogHydrated: s.runtimeEnvironmentCatalogHydrated,
       repos: s.repos,
       worktreesByRepo: selectWorktreesByRepo(s),
       detectedWorktreesByRepo: selectDetectedWorktreesByRepo(s),
@@ -93,7 +95,9 @@ export function useFileListOperationOwner(worktreeId: string | null): FileExplor
       restoredRuntimeHostIdByWorkspaceSessionKey: s.restoredRuntimeHostIdByWorkspaceSessionKey
     }))
   )
-  const hostId = useAppStore((s) => getSelectedFolderTwinHostId(s, worktreeId))
+  const hostId = useAppStore((s) =>
+    worktreeId ? (getActiveWorkspaceExecutionHostId(s, worktreeId) ?? undefined) : undefined
+  )
   return useMemo(
     () => getFileExplorerOperationOwnerFromState(state, worktreeId, hostId),
     [hostId, state, worktreeId]

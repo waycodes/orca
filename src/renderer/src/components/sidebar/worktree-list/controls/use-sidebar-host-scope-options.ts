@@ -2,6 +2,7 @@ import { selectWslHostsServing } from '../../../../runtime/hosts/wsl/use-wsl-hos
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
+import { getPairedWebClientEnvironmentId } from '@/app-shell/platform/paired-web-client-host'
 import { useAppStore } from '@/store'
 import { selectEphemeralVmHostLifecycles } from '@/store/slices/ephemeral-vm/ephemeral-vm-lifecycle'
 import { readUiLanguageMemoInput } from '@/i18n/ui-language-memo-input'
@@ -39,6 +40,9 @@ export function useSidebarHostScopeOptions(): {
       sshConnectionStates,
       settings,
       runtimeEnvironments,
+      workbenchLocalEnvironmentId: window.orcaWorkbenchCatalog
+        ? getPairedWebClientEnvironmentId({ runtimeEnvironments })
+        : null,
       runtimeStatusByEnvironmentId,
       hostLabelOverrides,
       wslHostStatuses,

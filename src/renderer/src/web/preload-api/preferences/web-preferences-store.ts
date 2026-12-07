@@ -141,6 +141,9 @@ export async function getRuntimeBackedStoredSettings(): Promise<GlobalSettings> 
     const runtimeSettings = followHostVoiceSettings(local, result.settings)
     const currentEnvironment = requireActiveEnvironmentOrNull()
     if (currentEnvironment?.id === requestedEnvironment.id) {
+      if (window.orcaWorkbenchCatalog) {
+        runtimeSettings.hostSettingOverrides = result.settings.hostSettingOverrides ?? {}
+      }
       const visibilityDefaults = normalizeWorktreeVisibilityDefaults(
         result.settings.worktreeVisibilityDefaults
       )
