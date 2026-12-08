@@ -12,15 +12,44 @@ import { toggleAgentDashboardFromShortcut } from './agent-dashboard-command'
 import { openNewWorkspaceFromShortcut } from './new-workspace-command'
 import { canNavigateWorktreeHistory } from '../../app-shell/chrome/titlebar-worktree-history-controls'
 
-export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void {
-  unsubs.push(
-    window.api.ui.onOpenQuickOpen(() => {
-      const store = useAppStore.getState()
-      if (store.activeView === 'terminal' && store.activeWorktreeId !== null) {
-        store.openModal('quick-open')
-      }
-    })
+export function openQuickOpen(): boolean {
+  const store = useAppStore.getState()
+  if (store.activeView !== 'terminal' || store.activeWorktreeId === null) {
+    return false
+  }
+  store.openModal('quick-open')
+  return true
+}
+
+export function jumpToWorktreeIndex(index: number): boolean {
+  const store = useAppStore.getState()
+  if (store.activeModal === 'worktree-palette') {
+    emitCmdJRowIndexJump(index)
+    return true
+  }
+  if (store.activeView !== 'terminal') {
+    return false
+  }
+  const target = getVisibleWorktreeShortcutTargets()[index]
+  if (!target) {
+    return false
+  }
+  activateAndRevealWorkspace(target.id, {
+    navigationIntent: 'user-open',
+    showWorkspaceList: true,
+    ...(target.executionHostId ? { executionHostId: target.executionHostId } : {})
+  })
+  return true
+}
+
+export function jumpToTabIndex(index: number): boolean {
+  return (
+    useAppStore.getState().activeModal !== 'worktree-palette' && activateTabNumberShortcut(index)
   )
+}
+
+export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void {
+  unsubs.push(window.api.ui.onOpenQuickOpen(openQuickOpen))
 
   unsubs.push(
     window.api.ui.onToggleQuickCommandsMenu(() => {
@@ -76,39 +105,8 @@ export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void
     })
   )
 
-  unsubs.push(
-    window.api.ui.onJumpToWorktreeIndex((index) => {
-      const store = useAppStore.getState()
-      // Route Cmd+J digits to palette recents because main already prevented their native input.
-      if (store.activeModal === 'worktree-palette') {
-        emitCmdJRowIndexJump(index)
-        return
-      }
-      if (store.activeView !== 'terminal') {
-        return
-      }
-      const visibleTargets = getVisibleWorktreeShortcutTargets()
-      const target = visibleTargets[index]
-      if (target) {
-        activateAndRevealWorkspace(target.id, {
-          navigationIntent: 'user-open',
-          // Why: the digit addresses a workspace-list row, so show the list it acted on.
-          showWorkspaceList: true,
-          ...(target.executionHostId ? { executionHostId: target.executionHostId } : {})
-        })
-      }
-    })
-  )
-
-  unsubs.push(
-    window.api.ui.onJumpToTabIndex((index) => {
-      // Why: dropped while Cmd+J is open — never switch tabs behind the overlay.
-      if (useAppStore.getState().activeModal === 'worktree-palette') {
-        return
-      }
-      activateTabNumberShortcut(index)
-    })
-  )
+  unsubs.push(window.api.ui.onJumpToWorktreeIndex(jumpToWorktreeIndex))
+  unsubs.push(window.api.ui.onJumpToTabIndex(jumpToTabIndex))
 
   unsubs.push(
     window.api.ui.onWorktreeHistoryNavigate((direction) => {

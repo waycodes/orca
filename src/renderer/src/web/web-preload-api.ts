@@ -30,6 +30,7 @@ import {
   createSkillsApi
 } from './preload-api/host-capabilities/web-host-capability-api'
 import { createWebKeybindingsApi } from './preload-api/keybindings/web-keybindings-api'
+import { createWorkbenchKeybindingsApi } from './preload-api/keybindings/workbench-keybindings-api'
 import { createMacosTccPromptsApi } from './preload-api/host-capabilities/web-macos-tcc-api'
 import { createEmptyMemorySnapshot } from './preload-api/diagnostics/web-memory-api'
 import { createWebMobileApi } from './preload-api/host-capabilities/web-mobile-api'
@@ -87,7 +88,9 @@ function createWebPreloadApi(): Omit<Partial<PreloadApi>, 'settings' | 'plugins'
     ...createWebOrcaProfilesApi(),
     ...createWebE2EApi(),
     ...createWebSettingsApi(),
-    keybindings: createWebKeybindingsApi(),
+    keybindings: window.orcaWorkbenchKeybindings
+      ? createWorkbenchKeybindingsApi(window.orcaWorkbenchKeybindings)
+      : createWebKeybindingsApi(),
     ui: createWebUiApi(),
     plugins: createWebPluginsApi(),
     ...createWebDiagnosticsApi(),

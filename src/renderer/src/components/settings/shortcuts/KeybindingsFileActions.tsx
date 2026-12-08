@@ -1,4 +1,5 @@
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
+import type { WorkbenchWindowKeybindings } from '../../../../../shared/app-lifecycle/windows/workbench-window-keybindings'
 import React from 'react'
 import { ChevronDown, Code2, ExternalLink, FileText, FolderOpen, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -31,6 +32,46 @@ function openFailureMessage(reason: string): string {
 }
 
 export function KeybindingsFileActions(): React.JSX.Element {
+  const bridge = window.orcaWorkbenchKeybindings
+  return bridge ? <WorkbenchFileActions bridge={bridge} /> : <ProfileFileActions />
+}
+
+function WorkbenchFileActions({
+  bridge
+}: {
+  bridge: WorkbenchWindowKeybindings
+}): React.JSX.Element {
+  const t = useTranslate()
+  const reload = useAppStore((state) => state.reloadKeybindings)
+  const open = async (): Promise<void> => {
+    try {
+      await bridge.openInVSCode()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(
+              'auto.components.settings.KeybindingsFileActions.c5886a31cc',
+              'Failed to open external editor.'
+            )
+      )
+    }
+  }
+  return (
+    <div className="inline-flex flex-wrap gap-1">
+      <Button type="button" variant="outline" size="xs" onClick={() => void open()}>
+        <Code2 className="size-3" />
+        {t('auto.components.settings.KeybindingsFileActions.1637f64033', 'Open in VS Code')}
+      </Button>
+      <Button type="button" variant="outline" size="xs" onClick={() => void reload()}>
+        <RefreshCw className="size-3" />
+        {t('auto.components.settings.KeybindingsFileActions.5b639aea5c', 'Reload from disk')}
+      </Button>
+    </div>
+  )
+}
+
+function ProfileFileActions(): React.JSX.Element {
   const t = useTranslate()
   const keybindingSnapshot = useAppStore((state) => state.keybindingSnapshot)
   const ensureKeybindingsFile = useAppStore((state) => state.ensureKeybindingsFile)

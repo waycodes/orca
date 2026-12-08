@@ -28,7 +28,7 @@ export function getNextDefaultOnAppearanceSettingValue(current: boolean | undefi
 
 type RegisterAppMenuOptions = AppMenuQuitHandlers & {
   onNewWindow: (window?: Electron.BaseWindow) => void
-  onOpenSettings: () => void
+  onOpenSettings: (window?: Electron.BaseWindow) => void
   onOpenWorktreePalette: (window?: Electron.BaseWindow | null) => void
   onOpenSetupGuide: (window?: Electron.BaseWindow | null) => void
   onOpenFeatureTour: (window?: Electron.BaseWindow | null) => void
@@ -111,7 +111,7 @@ function buildMenu(options: RegisterAppMenuOptions, client?: BrowserWindow): Men
     : ''
   const settingsItem: Electron.MenuItemConstructorOptions = {
     label: `${translateMain('menu.settings', 'Settings')}${settingsShortcut}`,
-    click: () => onOpenSettings()
+    click: (_item, window) => onOpenSettings(window ?? client)
   }
 
   const featureTourItem: Electron.MenuItemConstructorOptions = {
@@ -134,7 +134,7 @@ function buildMenu(options: RegisterAppMenuOptions, client?: BrowserWindow): Men
     submenu: [
       labeledAppMenuRole('about', 'menu.about', 'About Orca'),
       checkForUpdatesItem,
-      ...hostOnly(settingsItem),
+      settingsItem,
       { type: 'separator' },
       labeledAppMenuRole('services', 'menu.services', 'Services'),
       { type: 'separator' },
@@ -148,7 +148,7 @@ function buildMenu(options: RegisterAppMenuOptions, client?: BrowserWindow): Men
 
   const fileMenu: Electron.MenuItemConstructorOptions = {
     label: translateMain('menu.file', 'File'),
-    submenu: [...hostOnly(settingsItem, { type: 'separator' }), ...createAppMenuQuitItems(options)]
+    submenu: [settingsItem, { type: 'separator' }, ...createAppMenuQuitItems(options)]
   }
 
   // Keep menu hints while non-macOS Ctrl+Z/Ctrl+Y reach focused terminal or DOM controls.

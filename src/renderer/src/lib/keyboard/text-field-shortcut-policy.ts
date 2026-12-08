@@ -81,6 +81,14 @@ export function textFieldClaimsActionKey(
       isNativeChatPaneTarget(event.target)
     )
   }
+  if (
+    actionId === 'app.settings' &&
+    event.target instanceof HTMLInputElement &&
+    (event.target.type === 'search' || event.target.type === 'text')
+  ) {
+    // Settings can open from a search field; typing, caret movement and edit commands still belong to it.
+    return nativeChatPromptClaimsShortcut(event, getShortcutPlatform())
+  }
   if (!fileSearchClaimsTextKey(event)) {
     return false
   }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { WEB_CLIENT_INDEX_FILENAME } from '../../shared/web-client/bundled-web-client-root'
 import { translateMain } from '../i18n/main-i18n'
+import type { KeybindingService } from '../keybindings/keybinding-service'
 import type { OrcaRuntimeRpcServer } from '../runtime/rpc/server/runtime-rpc'
 import {
   isBackgroundLaunch,
@@ -13,6 +14,7 @@ import { desktopRendererHtmlPath } from './desktop-bundle-paths'
 import { MIN_WIDTH, MIN_HEIGHT } from './main-window/main-window-visual-lifecycle'
 import { installPrivilegedWindowNavigationPolicy } from './security/privileged-window-navigation'
 import { resolveMainBundleDir } from '../worker-threads/worker-thread-entry-path'
+import { trackWorkbenchDocument } from './workbench-window-document'
 
 const clients = new Set<BrowserWindow>()
 let retainedHost: BrowserWindow | null = null
@@ -79,12 +81,21 @@ function localWindowAccess(rpc: OrcaRuntimeRpcServer) {
 
 export async function createWorkbenchClientWindow(
   rpc: OrcaRuntimeRpcServer,
+  keybindings: KeybindingService,
+  onKeybindingsChanged: () => void,
   zoomLevel: number,
   environmentId: string | null = null,
   initialWorkspace?: { worktreeId: string; repoId: string }
 ): Promise<BrowserWindow> {
-  const { installWorkbenchWindowCatalog, requireWorkbenchEnvironment } =
-    await import('./workbench-window-catalog')
+  const [
+    { installWorkbenchWindowCatalog, requireWorkbenchEnvironment },
+    { installWorkbenchWindowKeybindings },
+    { installWorkbenchWindowCommands }
+  ] = await Promise.all([
+    import('./workbench-window-catalog'),
+    import('./workbench-window-keybindings'),
+    import('./workbench-window-commands')
+  ])
   if (environmentId !== null) {
     await requireWorkbenchEnvironment(environmentId)
   }
@@ -158,7 +169,10 @@ export async function createWorkbenchClientWindow(
       url.searchParams.set('worktreeId', initialWorkspace.worktreeId)
       url.searchParams.set('repoId', initialWorkspace.repoId)
     }
-    installWorkbenchWindowCatalog(client, url)
+    trackWorkbenchDocument(contents, url)
+    installWorkbenchWindowCatalog(client)
+    installWorkbenchWindowKeybindings(client, keybindings, onKeybindingsChanged)
+    installWorkbenchWindowCommands(client)
     url.hash = new URLSearchParams({ pairing: access.pairingUrl }).toString()
     await client.loadURL(url.href)
     return client

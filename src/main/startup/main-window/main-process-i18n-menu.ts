@@ -9,6 +9,7 @@ import { zoomDashboardPopoutIfFocused } from '../../window/dashboard-popout-wind
 import { zoomWorkspaceSpaceWindowIfFocused } from '../../window/workspace-space-window'
 import { zoomCompanionWindow } from '../../window/companion-window-zoom'
 import { isWorkbenchClientWindow } from '../../window/workbench-client-window'
+import { openWorkbenchWindowSettings } from '../../window/workbench-window-commands'
 import { openWorkbenchWindowFromMenu } from './open-workbench-window'
 import { installWorkbenchClientQuitGuard } from './workbench-client-quit'
 import { recordCrashBreadcrumb } from '../../crash-reporting/breadcrumbs/crash-breadcrumb-store'
@@ -50,7 +51,16 @@ export async function initializeMainProcessI18nAndMenu(): Promise<void> {
       }
       recordCrashBreadcrumb('manual_reload_requested', { ignoreCache })
     },
-    onOpenSettings: openSettingsFromSystemMenu,
+    onOpenSettings: (targetWindow) => {
+      if (targetWindow?.isDestroyed()) {
+        return
+      }
+      if (targetWindow instanceof BrowserWindow && isWorkbenchClientWindow(targetWindow)) {
+        openWorkbenchWindowSettings(targetWindow)
+        return
+      }
+      openSettingsFromSystemMenu()
+    },
     onOpenWorktreePalette: (targetWindow) =>
       sendOpenWorktreePalette(targetWindow instanceof BrowserWindow ? targetWindow : null),
     toggleFocusedPageDevTools: (focused) => browserManager.toggleDevToolsOfFocusedPage(focused),

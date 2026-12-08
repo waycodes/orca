@@ -21,6 +21,17 @@ function getShortcutPlatform(): NodeJS.Platform {
   return 'linux'
 }
 
+export function toggleWorktreePalette(options?: { openOnly?: boolean }): void {
+  const store = useAppStore.getState()
+  if (store.activeModal === 'worktree-palette') {
+    if (!options?.openOnly) {
+      store.closeModal()
+    }
+    return
+  }
+  store.openModal('worktree-palette')
+}
+
 export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): void {
   const unsubscribeSelection = window.api.ui.onRequestWorkbenchWindowSelection?.(() =>
     getWorkbenchWindowSelection(useAppStore.getState())
@@ -188,18 +199,7 @@ export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): voi
     })
   )
 
-  unsubs.push(
-    window.api.ui.onToggleWorktreePalette((options) => {
-      const store = useAppStore.getState()
-      if (store.activeModal === 'worktree-palette') {
-        if (!options?.openOnly) {
-          store.closeModal()
-        }
-        return
-      }
-      store.openModal('worktree-palette')
-    })
-  )
+  unsubs.push(window.api.ui.onToggleWorktreePalette(toggleWorktreePalette))
 
   unsubs.push(
     window.api.ui.onToggleFloatingTerminal(() => {

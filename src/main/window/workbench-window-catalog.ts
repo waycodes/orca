@@ -1,4 +1,4 @@
-import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
+import type { BrowserWindow } from 'electron'
 import {
   WORKBENCH_CATALOG_CONNECT,
   WORKBENCH_CATALOG_LIST,
@@ -6,7 +6,6 @@ import {
   WORKBENCH_CATALOG_SIGN_AUTH
 } from '../../shared/app-lifecycle/windows/workbench-host-bridge'
 import { RUNTIME_ENVIRONMENT_CATALOG_CHANGED_CHANNEL } from '../../shared/remote-runtime/host-catalog/runtime-environment-catalog-channel'
-import { electronDocumentEndpoint } from '../backend-desktop/electron-document-endpoint'
 import {
   listDesktopRuntimeEnvironments,
   readDesktopRuntimeEnvironment
@@ -17,14 +16,14 @@ import { onRuntimeEnvironmentRemoved } from '../ipc/runtime-environments/catalog
 import { onRuntimeEnvironmentManualDisconnectChanged } from '../ipc/runtime-environments/connectivity/runtime-environment-manual-disconnect'
 import { onRuntimeEnvironmentTransportGenerationRetired } from '../ipc/runtime-environments/connections/runtime-environment-transport-generation'
 import { pairedDesktopInstanceId } from '../ipc/runtime-environments/connections/paired-desktop-instance-id'
-import { trackWorkbenchDocument, committedWorkbenchDocument } from './workbench-window-document'
+import { admitWorkbenchDocument, committedWorkbenchDocument } from './workbench-window-document'
 import { WorkbenchHostAccess } from './workbench-paired-window-access'
 
 export async function requireWorkbenchEnvironment(id: string): Promise<void> {
   await readDesktopRuntimeEnvironment(getRuntimeEnvironmentRegistryRoot(), id)
 }
 
-export function installWorkbenchWindowCatalog(client: BrowserWindow, expected: URL): void {
+export function installWorkbenchWindowCatalog(client: BrowserWindow): void {
   const contents = client.webContents
   const session = contents.session
   const closeWindowConnections = () => {
@@ -34,24 +33,6 @@ export function installWorkbenchWindowCatalog(client: BrowserWindow, expected: U
   }
   const root = getRuntimeEnvironmentRegistryRoot()
   const list = () => listDesktopRuntimeEnvironments(root)
-  trackWorkbenchDocument(contents, expected)
-  const admit = (event: IpcMainInvokeEvent) => {
-    const endpoint = electronDocumentEndpoint(event)
-    const committed = committedWorkbenchDocument(contents)
-    const assertDocument = () => {
-      if (
-        event.sender !== contents ||
-        event.senderFrame !== contents.mainFrame ||
-        !endpoint.isCurrent() ||
-        !committed ||
-        committedWorkbenchDocument(contents) !== committed
-      ) {
-        throw new Error('This document cannot use the workbench catalog.')
-      }
-    }
-    assertDocument()
-    return assertDocument
-  }
   const send = (channel: string, ...args: string[]) => {
     try {
       if (committedWorkbenchDocument(contents)) {
@@ -90,7 +71,7 @@ export function installWorkbenchWindowCatalog(client: BrowserWindow, expected: U
     }
   })
   contents.ipc.handle(WORKBENCH_CATALOG_LIST, async (event) => {
-    const assertDocument = admit(event)
+    const assertDocument = admitWorkbenchDocument(contents, event)
     const rows = await list().catch(() => {
       throw new Error('Could not read the desktop server catalog.')
     })
@@ -100,7 +81,7 @@ export function installWorkbenchWindowCatalog(client: BrowserWindow, expected: U
   contents.ipc.handle(
     WORKBENCH_CATALOG_CONNECT,
     async (event, id: unknown, revision: unknown, replaceDeviceId: unknown) => {
-      const assertDocument = admit(event)
+      const assertDocument = admitWorkbenchDocument(contents, event)
       if (
         typeof id !== 'string' ||
         typeof revision !== 'number' ||
@@ -120,7 +101,7 @@ export function installWorkbenchWindowCatalog(client: BrowserWindow, expected: U
   contents.ipc.handle(
     WORKBENCH_CATALOG_SIGN_AUTH,
     async (event, id: unknown, revision: unknown, hash: unknown) => {
-      const assertDocument = admit(event)
+      const assertDocument = admitWorkbenchDocument(contents, event)
       if (
         typeof id !== 'string' ||
         typeof revision !== 'number' ||

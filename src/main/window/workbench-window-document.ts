@@ -1,4 +1,5 @@
-import type { WebContents } from 'electron'
+import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import { electronDocumentEndpoint } from '../backend-desktop/electron-document-endpoint'
 import { isRendererDocumentNavigation } from './security/renderer-document-navigation'
 
 type WorkbenchDocument = { token: string; matches: (url: string) => boolean }
@@ -62,4 +63,26 @@ export function committedWorkbenchDocument(contents: WebContents) {
     // A disposed frame can throw even before render-process-gone is delivered.
   }
   return undefined
+}
+
+export function admitWorkbenchDocument(
+  contents: WebContents,
+  event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>
+): () => void {
+  const document = committedWorkbenchDocument(contents)
+  const endpoint = electronDocumentEndpoint(event)
+  const assertDocument = (): void => {
+    if (
+      !document ||
+      event.sender !== contents ||
+      committedWorkbenchDocument(contents) !== document ||
+      !event.senderFrame ||
+      event.senderFrame !== contents.mainFrame ||
+      !endpoint.isCurrent()
+    ) {
+      throw new Error('This document cannot use the desktop workbench.')
+    }
+  }
+  assertDocument()
+  return assertDocument
 }

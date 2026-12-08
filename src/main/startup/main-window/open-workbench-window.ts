@@ -116,7 +116,8 @@ export async function openWorkbenchWindowFromMenu(
       return
     }
     const rpc = state.core.runtimeRpc
-    if (!rpc) {
+    const keybindings = state.core.keybindings
+    if (!rpc || !keybindings) {
       throw new Error('Desktop runtime unavailable')
     }
     const { environmentId, initialWorkspace } = await getInvokingSelection(source, owner)
@@ -125,6 +126,12 @@ export async function openWorkbenchWindowFromMenu(
     }
     const client = await createWorkbenchClientWindow(
       rpc,
+      keybindings,
+      () => {
+        void state.core.pluginService
+          ?.reconcileActivationState()
+          .catch((error) => console.error('[keybindings] Failed to reconcile plugins:', error))
+      },
       state.nativeSettings?.getUI().uiZoomLevel ?? 0,
       environmentId,
       initialWorkspace

@@ -1,7 +1,7 @@
 import { ipcMain, shell } from 'electron'
-import type { KeybindingActionId, KeybindingFileSnapshot } from '../../shared/keybindings/types'
+import type { KeybindingActionId } from '../../shared/keybindings/types'
 import type { KeybindingService } from '../keybindings/keybinding-service'
-import { broadcastKeybindingsChanged } from '../keybindings/keybindings-broadcast'
+import { createKeybindingPublisher } from '../keybindings/keybindings-broadcast'
 import type { IpcHandleRegistrar } from './lazy-ipc-handle-group'
 
 export function registerKeybindingHandlers(
@@ -11,11 +11,7 @@ export function registerKeybindingHandlers(
 ): void {
   // Every handler that commits a snapshot publishes it to all windows and plugins, before any
   // shell work that could fail, so no reader keeps an older map or predicate.
-  const publish = (snapshot: KeybindingFileSnapshot): KeybindingFileSnapshot => {
-    broadcastKeybindingsChanged(snapshot)
-    onChanged?.()
-    return snapshot
-  }
+  const publish = createKeybindingPublisher(onChanged)
 
   ipc.handle('keybindings:get', () => service.getSnapshot())
 

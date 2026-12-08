@@ -2,6 +2,8 @@
 
 import type { PaneManager } from '@/lib/pane-manager/pane-manager'
 import type { WorkbenchCatalogBridge } from '../../shared/app-lifecycle/windows/workbench-host-bridge'
+import type { WorkbenchWindowCommands } from '../../shared/app-lifecycle/windows/workbench-window-commands'
+import type { WorkbenchWindowKeybindings } from '../../shared/app-lifecycle/windows/workbench-window-keybindings'
 import type { ReadWorkbenchWindowSelection } from '../../shared/app-lifecycle/windows/workbench-window-selection'
 import type { OnboardingFeatureSetupDeps } from '@/components/onboarding/onboarding-feature-setup'
 import type { editor, languages } from 'monaco-editor'
@@ -152,6 +154,8 @@ declare global {
   // oxlint-disable-next-line typescript-eslint/consistent-type-definitions -- declaration merging requires interface
   interface Window {
     orcaWorkbenchCatalog?: WorkbenchCatalogBridge
+    orcaWorkbenchCommands?: WorkbenchWindowCommands
+    orcaWorkbenchKeybindings?: WorkbenchWindowKeybindings
     orcaWorkbenchSelection?: (read: ReadWorkbenchWindowSelection) => () => void
     __paneManagers?: Map<string, PaneManager>
     __onboardingFeatureSetupDeps?: OnboardingFeatureSetupDeps
